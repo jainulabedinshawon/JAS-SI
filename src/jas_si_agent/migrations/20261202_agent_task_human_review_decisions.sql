@@ -157,7 +157,7 @@ $block$;
 
 GRANT SELECT,INSERT,TRIGGER ON TABLE public.jas_si_agent_task_review_events
     TO jas_si_agent_task_owner;
-REVOKE UPDATE,DELETE,TRUNCATE ON TABLE public.jas_si_agent_task_review_events
+REVOKE UPDATE,DELETE,TRUNCATE,REFERENCES ON TABLE public.jas_si_agent_task_review_events
     FROM jas_si_agent_task_owner;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA public FROM jas_si_agent_review_audit_owner;
@@ -391,6 +391,8 @@ BEGIN
            'public.jas_si_agent_task_review_events','DELETE')
        OR pg_catalog.has_table_privilege('jas_si_agent_task_owner',
            'public.jas_si_agent_task_review_events','TRUNCATE')
+       OR pg_catalog.has_table_privilege('jas_si_agent_task_owner',
+           'public.jas_si_agent_task_review_events','REFERENCES')
        OR EXISTS (
            SELECT 1
              FROM pg_catalog.pg_attribute a
