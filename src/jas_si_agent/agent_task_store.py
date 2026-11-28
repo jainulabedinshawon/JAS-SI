@@ -339,6 +339,26 @@ class PostgresAgentTaskStore:
                      NOT pg_catalog.has_table_privilege(
                        current_user,'public.jas_si_agent_task_review_events','TRUNCATE'
                      ),
+                     NOT pg_catalog.has_any_column_privilege(
+                       current_user,'public.jas_si_agent_task_review_events','SELECT'
+                     ),
+                     NOT pg_catalog.has_any_column_privilege(
+                       current_user,'public.jas_si_agent_task_review_events','INSERT'
+                     ),
+                     NOT pg_catalog.has_any_column_privilege(
+                       current_user,'public.jas_si_agent_task_review_events','UPDATE'
+                     ),
+                     NOT pg_catalog.has_any_column_privilege(
+                       current_user,'public.jas_si_agent_task_review_events','REFERENCES'
+                     ),
+                     NOT EXISTS (
+                       SELECT 1
+                         FROM pg_catalog.pg_attribute a
+                         CROSS JOIN LATERAL pg_catalog.aclexplode(a.attacl) acl
+                        WHERE a.attrelid='public.jas_si_agent_task_review_events'::regclass
+                          AND a.attnum>0 AND NOT a.attisdropped
+                          AND acl.grantee=0
+                     ),
                      EXISTS (
                        SELECT 1 FROM pg_catalog.pg_trigger t
                         WHERE t.tgrelid='public.jas_si_agent_task_review_events'::regclass
