@@ -163,6 +163,62 @@ jobs:
                       cur.execute(path.read_text(encoding="utf-8"))
                   print(f"Migration pass {replay}: {len(migrations)} files applied")
 
+                  if replay == 1:
+                      # Inject independent column-level grants after the first pass.
+                      # The second pass must remove them; table-level REVOKE alone
+                      # does not clear PostgreSQL column ACL entries.
+                      cur.execute(
+                          "GRANT SELECT (decision), INSERT (decision), UPDATE (reason_code), "
+                          "REFERENCES (task_id) ON TABLE public.jas_si_agent_task_review_events "
+                          "TO PUBLIC, jas_si_runtime, jas_si_provisioner, jas_si_agent_task_owner"
+                      )
+                      print("Seeded unsafe human-review column ACLs for idempotent replay test")
+
+              cur.execute("""
+                  SELECT
+                    pg_catalog.has_any_column_privilege(
+                      'jas_si_runtime','public.jas_si_agent_task_review_events','SELECT'
+                    )
+                    OR pg_catalog.has_any_column_privilege(
+                      'jas_si_runtime','public.jas_si_agent_task_review_events','INSERT'
+                    )
+                    OR pg_catalog.has_any_column_privilege(
+                      'jas_si_runtime','public.jas_si_agent_task_review_events','UPDATE'
+                    )
+                    OR pg_catalog.has_any_column_privilege(
+                      'jas_si_runtime','public.jas_si_agent_task_review_events','REFERENCES'
+                    )
+                    OR pg_catalog.has_any_column_privilege(
+                      'jas_si_provisioner','public.jas_si_agent_task_review_events','SELECT'
+                    )
+                    OR pg_catalog.has_any_column_privilege(
+                      'jas_si_provisioner','public.jas_si_agent_task_review_events','INSERT'
+                    )
+                    OR pg_catalog.has_any_column_privilege(
+                      'jas_si_provisioner','public.jas_si_agent_task_review_events','UPDATE'
+                    )
+                    OR pg_catalog.has_any_column_privilege(
+                      'jas_si_provisioner','public.jas_si_agent_task_review_events','REFERENCES'
+                    )
+                    OR pg_catalog.has_any_column_privilege(
+                      'jas_si_agent_task_owner','public.jas_si_agent_task_review_events','UPDATE'
+                    )
+                    OR pg_catalog.has_any_column_privilege(
+                      'jas_si_agent_task_owner','public.jas_si_agent_task_review_events','REFERENCES'
+                    )
+                    OR EXISTS (
+                      SELECT 1
+                        FROM pg_catalog.pg_attribute a
+                        CROSS JOIN LATERAL pg_catalog.aclexplode(a.attacl) acl
+                       WHERE a.attrelid='public.jas_si_agent_task_review_events'::regclass
+                         AND a.attnum>0 AND NOT a.attisdropped
+                         AND acl.grantee=0
+                    )
+              """)
+              if cur.fetchone()[0]:
+                  raise SystemExit("Human-review migration replay retained unsafe column-level ACLs")
+              print("Verified second replay removed seeded PUBLIC/runtime/provisioner/owner column ACLs")
+
               cur.execute("""
                   SELECT
                     pg_catalog.has_table_privilege('jas_si_runtime','public.jas_si_usage_events','SELECT')
