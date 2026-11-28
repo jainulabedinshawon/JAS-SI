@@ -132,6 +132,29 @@ CREATE POLICY jas_si_agent_task_review_routine_all
     USING (true) WITH CHECK (true);
 REVOKE ALL ON TABLE public.jas_si_agent_task_review_events
     FROM PUBLIC,jas_si_runtime,jas_si_provisioner;
+
+-- Column ACLs are independent of table ACLs. Clear every pre-existing
+-- column grant as well, including grants that may survive CREATE TABLE IF
+-- NOT EXISTS during an idempotent replay.
+DO $block$
+DECLARE
+    v_columns text;
+BEGIN
+    SELECT pg_catalog.string_agg(pg_catalog.quote_ident(a.attname), ', ' ORDER BY a.attnum)
+      INTO v_columns
+      FROM pg_catalog.pg_attribute a
+     WHERE a.attrelid='public.jas_si_agent_task_review_events'::regclass
+       AND a.attnum>0 AND NOT a.attisdropped;
+    IF v_columns IS NULL THEN
+        RAISE EXCEPTION 'Human review event table has no columns';
+    END IF;
+    EXECUTE pg_catalog.format(
+        'REVOKE ALL PRIVILEGES (%s) ON TABLE public.jas_si_agent_task_review_events FROM PUBLIC, jas_si_runtime, jas_si_provisioner, jas_si_agent_task_owner',
+        v_columns
+    );
+END
+$block$;
+
 GRANT SELECT,INSERT,TRIGGER ON TABLE public.jas_si_agent_task_review_events
     TO jas_si_agent_task_owner;
 REVOKE UPDATE,DELETE,TRUNCATE ON TABLE public.jas_si_agent_task_review_events
@@ -292,10 +315,17 @@ DO $block$
 DECLARE
     v_proc oid := 'public.jas_si_agent_task_human_review_decide(uuid,uuid,uuid,text,text,text)'::regprocedure::oid;
     v_owner text;
+    v_runtime oid;
+    v_provisioner oid;
+    v_task_owner oid;
 BEGIN
     SELECT pg_catalog.pg_get_userbyid(p.proowner) INTO v_owner
       FROM pg_catalog.pg_proc p WHERE p.oid=v_proc;
-    IF v_owner<>'jas_si_agent_task_owner'
+    SELECT oid INTO v_runtime FROM pg_catalog.pg_roles WHERE rolname='jas_si_runtime';
+    SELECT oid INTO v_provisioner FROM pg_catalog.pg_roles WHERE rolname='jas_si_provisioner';
+    SELECT oid INTO v_task_owner FROM pg_catalog.pg_roles WHERE rolname='jas_si_agent_task_owner';
+    IF v_runtime IS NULL OR v_provisioner IS NULL OR v_task_owner IS NULL
+       OR v_owner<>'jas_si_agent_task_owner'
        OR NOT (SELECT p.prosecdef FROM pg_catalog.pg_proc p WHERE p.oid=v_proc)
        OR NOT (SELECT COALESCE(p.proconfig,ARRAY[]::text[])
                   @> ARRAY['search_path=pg_catalog']::text[]
@@ -321,12 +351,63 @@ BEGIN
            'public.jas_si_agent_task_review_events','DELETE')
        OR pg_catalog.has_table_privilege('jas_si_runtime',
            'public.jas_si_agent_task_review_events','TRUNCATE')
+       OR pg_catalog.has_table_privilege('jas_si_runtime',
+           'public.jas_si_agent_task_review_events','REFERENCES')
+       OR pg_catalog.has_table_privilege('jas_si_runtime',
+           'public.jas_si_agent_task_review_events','TRIGGER')
+       OR pg_catalog.has_table_privilege('jas_si_provisioner',
+           'public.jas_si_agent_task_review_events','SELECT')
+       OR pg_catalog.has_table_privilege('jas_si_provisioner',
+           'public.jas_si_agent_task_review_events','INSERT')
+       OR pg_catalog.has_table_privilege('jas_si_provisioner',
+           'public.jas_si_agent_task_review_events','UPDATE')
+       OR pg_catalog.has_table_privilege('jas_si_provisioner',
+           'public.jas_si_agent_task_review_events','DELETE')
+       OR pg_catalog.has_table_privilege('jas_si_provisioner',
+           'public.jas_si_agent_task_review_events','TRUNCATE')
+       OR pg_catalog.has_table_privilege('jas_si_provisioner',
+           'public.jas_si_agent_task_review_events','REFERENCES')
+       OR pg_catalog.has_table_privilege('jas_si_provisioner',
+           'public.jas_si_agent_task_review_events','TRIGGER')
+       OR pg_catalog.has_any_column_privilege('jas_si_runtime',
+           'public.jas_si_agent_task_review_events','SELECT')
+       OR pg_catalog.has_any_column_privilege('jas_si_runtime',
+           'public.jas_si_agent_task_review_events','INSERT')
+       OR pg_catalog.has_any_column_privilege('jas_si_runtime',
+           'public.jas_si_agent_task_review_events','UPDATE')
+       OR pg_catalog.has_any_column_privilege('jas_si_runtime',
+           'public.jas_si_agent_task_review_events','REFERENCES')
+       OR pg_catalog.has_any_column_privilege('jas_si_provisioner',
+           'public.jas_si_agent_task_review_events','SELECT')
+       OR pg_catalog.has_any_column_privilege('jas_si_provisioner',
+           'public.jas_si_agent_task_review_events','INSERT')
+       OR pg_catalog.has_any_column_privilege('jas_si_provisioner',
+           'public.jas_si_agent_task_review_events','UPDATE')
+       OR pg_catalog.has_any_column_privilege('jas_si_provisioner',
+           'public.jas_si_agent_task_review_events','REFERENCES')
        OR pg_catalog.has_table_privilege('jas_si_agent_task_owner',
            'public.jas_si_agent_task_review_events','UPDATE')
        OR pg_catalog.has_table_privilege('jas_si_agent_task_owner',
            'public.jas_si_agent_task_review_events','DELETE')
        OR pg_catalog.has_table_privilege('jas_si_agent_task_owner',
            'public.jas_si_agent_task_review_events','TRUNCATE')
+       OR EXISTS (
+           SELECT 1
+             FROM pg_catalog.pg_attribute a
+             CROSS JOIN LATERAL pg_catalog.aclexplode(a.attacl) acl
+            WHERE a.attrelid='public.jas_si_agent_task_review_events'::regclass
+              AND a.attnum>0 AND NOT a.attisdropped
+              AND acl.grantee IN (0,v_runtime,v_provisioner,v_task_owner)
+       )
+       OR EXISTS (
+           SELECT 1
+             FROM pg_catalog.pg_class c
+             CROSS JOIN LATERAL pg_catalog.aclexplode(
+                 COALESCE(c.relacl,pg_catalog.acldefault('r',c.relowner))
+             ) acl
+            WHERE c.oid='public.jas_si_agent_task_review_events'::regclass
+              AND acl.grantee=0
+       )
        OR NOT EXISTS (
            SELECT 1 FROM pg_catalog.pg_trigger t
             WHERE t.tgrelid='public.jas_si_agent_task_review_events'::regclass
