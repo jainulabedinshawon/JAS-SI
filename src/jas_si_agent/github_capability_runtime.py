@@ -12,7 +12,7 @@ from typing import Callable, Optional
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from jas_si_agent.config import Settings
+from jas_si_agent.config import Settings, load_github_capability_broker_settings
 from jas_si_agent.github_capability_asgi_tls import ASGITLSClientCertificateMiddleware
 from jas_si_agent.github_capability_identity import (
     CertificateWorkloadIdentityRegistry,
@@ -28,7 +28,7 @@ from jas_si_agent.github_capability_read_proxy import (
 )
 
 
-settings = Settings.from_env()
+settings = load_github_capability_broker_settings(Settings.from_env())
 
 
 class GitHubCapabilityResolveRequest(BaseModel):
