@@ -3,6 +3,7 @@ name: JAS-SI Agent Task Review Validation
 on:
   pull_request:
     branches:
+      - main
       - feat/durable-agent-task-store-v1
       - feat/verifier-inconclusive-review-lifecycle-rebased
       - feat/verifier-inconclusive-review-lifecycle
