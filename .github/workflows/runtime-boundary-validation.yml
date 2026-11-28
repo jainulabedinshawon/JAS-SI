@@ -3,6 +3,7 @@ name: JAS-SI Runtime Database Boundary Validation
 on:
   pull_request:
     branches:
+      - main
       - feat/durable-agent-task-store-v1
       - feat/verifier-inconclusive-review-lifecycle-rebased
     paths:
