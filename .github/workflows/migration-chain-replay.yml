@@ -167,11 +167,13 @@ jobs:
                       # Inject independent column-level grants after the first pass.
                       # The second pass must remove them; table-level REVOKE alone
                       # does not clear PostgreSQL column ACL entries.
+                      cur.execute("SET ROLE jas_si_agent_review_audit_owner")
                       cur.execute(
                           "GRANT SELECT (decision), INSERT (decision), UPDATE (reason_code), "
                           "REFERENCES (task_id) ON TABLE public.jas_si_agent_task_review_events "
                           "TO PUBLIC, jas_si_runtime, jas_si_provisioner, jas_si_agent_task_owner"
                       )
+                      cur.execute("RESET ROLE")
                       print("Seeded unsafe human-review column ACLs for idempotent replay test")
 
               cur.execute("""
