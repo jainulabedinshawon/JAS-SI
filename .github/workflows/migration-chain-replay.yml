@@ -398,8 +398,46 @@ jobs:
                   (review_task_more_id,tenant_id,key_id,"review-more",
                    bytes([10])*32),
               )
-              cur.execute("SET SESSION AUTHORIZATION jas_si_agent_runtime_test")
-              cur.execute("SET ROLE jas_si_runtime")
+              # A webhook login is a member of the general runtime role for its
+              # own database routines, but must not inherit customer human-review
+              # authority merely through that membership.
+              cur.execute(
+                  "CREATE ROLE jas_si_github_webhook_test LOGIN NOSUPERUSER NOCREATEDB "
+                  "NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT"
+              )
+              cur.execute(
+                  "GRANT jas_si_runtime TO jas_si_github_webhook_test "
+                  "WITH ADMIN FALSE, INHERIT FALSE, SET TRUE"
+              )
+              conn.commit()
+              with psycopg.connect(dsn) as webhook_conn:
+                  with webhook_conn.cursor() as webhook_cur:
+                      webhook_cur.execute(
+                          "SET SESSION AUTHORIZATION jas_si_github_webhook_test"
+                      )
+                      webhook_cur.execute("SET ROLE jas_si_runtime")
+                      webhook_cur.execute("SAVEPOINT webhook_review_denial")
+                      try:
+                          webhook_cur.execute(
+                              """SELECT * FROM public.jas_si_agent_task_human_review_decide(
+                                   NULL,NULL,NULL,NULL,NULL,NULL)"""
+                          )
+                      except psycopg.Error as exc:
+                          if exc.sqlstate != "42501":
+                              raise
+                          webhook_cur.execute(
+                              "ROLLBACK TO SAVEPOINT webhook_review_denial"
+                          )
+                      else:
+                          raise SystemExit(
+                              "GitHub webhook role inherited customer human-review authority"
+                          )
+                      webhook_cur.execute("RESET SESSION AUTHORIZATION")
+              print("Verified GitHub webhook runtime member is denied customer human-review routines")
+
+              # The customer API connects with the exact jas_si_runtime login.
+              # Do not authorize arbitrary members of that role.
+              cur.execute("SET SESSION AUTHORIZATION jas_si_runtime")
 
               close_args = (
                   review_task_id,tenant_id,review_reviewer_id,
