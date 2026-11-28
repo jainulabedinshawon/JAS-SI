@@ -52,6 +52,7 @@ class GitHubCapabilityBrokerConfigTests(unittest.TestCase):
             with patch.dict(
                 os.environ,
                 {
+                    "JAS_SI_ENVIRONMENT": "preview",
                     "JAS_SI_GITHUB_CAPABILITY_BROKER_ENABLED": "true",
                     "JAS_SI_GITHUB_CAPABILITY_BROKER_DATABASE_URL": "postgresql://broker",
                     "JAS_SI_GITHUB_APP_ID": "5818164",
@@ -77,6 +78,7 @@ class GitHubCapabilityBrokerConfigTests(unittest.TestCase):
             with patch.dict(
                 os.environ,
                 {
+                    "JAS_SI_ENVIRONMENT": "preview",
                     "JAS_SI_GITHUB_CAPABILITY_BROKER_ENABLED": "true",
                     "JAS_SI_GITHUB_CAPABILITY_BROKER_DATABASE_URL": "postgresql://broker",
                     "JAS_SI_GITHUB_CAPABILITY_APP_ID": "5818164",
