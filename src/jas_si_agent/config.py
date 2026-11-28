@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Optional
 
 from jas_si_agent.github_capability_identity import (
@@ -224,39 +224,8 @@ class Settings:
         provider_id = _read_optional_provider_id()
         github_capability_workload_identities = _read_github_capability_workload_identities()
 
-        github_capability_broker_database_url = os.getenv("JAS_SI_GITHUB_CAPABILITY_BROKER_DATABASE_URL") or None
-        github_capability_broker_enabled = _read_bool("JAS_SI_GITHUB_CAPABILITY_BROKER_ENABLED", False)
-        raw_capability_app_id = os.getenv("JAS_SI_GITHUB_CAPABILITY_APP_ID") or os.getenv("JAS_SI_GITHUB_APP_ID")
-        try:
-            github_capability_app_id = int(raw_capability_app_id) if raw_capability_app_id else None
-        except (TypeError, ValueError):
-            raise ValueError("GitHub Capability App ID must be a positive integer") from None
-        if github_capability_app_id is not None and github_capability_app_id <= 0:
-            raise ValueError("GitHub Capability App ID must be a positive integer")
-        github_capability_app_private_key_path = os.getenv("JAS_SI_GITHUB_CAPABILITY_APP_PRIVATE_KEY_PATH") or None
-        raw_capability_key_b64 = os.getenv("JAS_SI_GITHUB_CAPABILITY_APP_PRIVATE_KEY_B64") or os.getenv("JAS_SI_GITHUB_APP_PRIVATE_KEY_B64")
-        github_capability_app_private_key_pem = None
-        if raw_capability_key_b64:
-            from jas_si_agent.github_app_tokens import decode_github_app_private_key_b64
-            github_capability_app_private_key_pem = decode_github_app_private_key_b64(raw_capability_key_b64)
-        if github_capability_app_private_key_path and github_capability_app_private_key_pem:
-            raise ValueError("Configure exactly one GitHub Capability App private-key source")
-        if github_capability_broker_enabled:
-            if environment != "preview":
-                raise ValueError("GitHub Capability Broker may be enabled only in preview")
-            if not github_capability_broker_database_url:
-                raise ValueError("GitHub Capability Broker database URL is required")
-            try:
-                from psycopg.conninfo import conninfo_to_dict
-                broker_dsn_options = conninfo_to_dict(github_capability_broker_database_url)
-            except Exception:
-                raise ValueError("GitHub Capability Broker database URL is invalid") from None
-            if broker_dsn_options.get("sslmode") != "verify-full":
-                raise ValueError("GitHub Capability Broker database URL must require sslmode=verify-full")
-            if github_capability_workload_identities is None:
-                raise ValueError("Pinned GitHub Capability workload identities are required")
-            if not github_capability_app_id or not (github_capability_app_private_key_path or github_capability_app_private_key_pem):
-                raise ValueError("Dedicated GitHub Capability App credentials are required")
+        # Broker-only credentials are deliberately not read by the shared API
+        # settings loader. The isolated Broker process loads them separately.
 
         if (hmac_secret is None) != (provider_id is None):
             raise ValueError(
@@ -310,9 +279,64 @@ class Settings:
                 "JAS_SI_CUSTOMER_PUBLIC_URL", "https://jas-si.vercel.app"
             ).strip(),
             github_capability_workload_identities=github_capability_workload_identities,
-            github_capability_broker_database_url=github_capability_broker_database_url,
-            github_capability_broker_enabled=github_capability_broker_enabled,
-            github_capability_app_id=github_capability_app_id,
-            github_capability_app_private_key_path=github_capability_app_private_key_path,
-            github_capability_app_private_key_pem=github_capability_app_private_key_pem,
         )
+
+
+def load_github_capability_broker_settings(settings: Settings) -> Settings:
+    """Load Broker-only credentials inside the isolated Broker process.
+
+    The shared public API Settings.from_env() intentionally never reads or
+    decodes GitHub App private-key material.
+    """
+    enabled = _read_bool("JAS_SI_GITHUB_CAPABILITY_BROKER_ENABLED", False)
+    if not enabled:
+        return replace(
+            settings,
+            github_capability_broker_enabled=False,
+            github_capability_broker_database_url=None,
+            github_capability_app_id=None,
+            github_capability_app_private_key_path=None,
+            github_capability_app_private_key_pem=None,
+        )
+
+    if settings.environment.casefold() != "preview":
+        raise ValueError("GitHub Capability Broker may be enabled only in preview")
+
+    database_url = os.getenv("JAS_SI_GITHUB_CAPABILITY_BROKER_DATABASE_URL") or None
+    if not database_url:
+        raise ValueError("GitHub Capability Broker database URL is required")
+    try:
+        from psycopg.conninfo import conninfo_to_dict
+        dsn_options = conninfo_to_dict(database_url)
+    except Exception:
+        raise ValueError("GitHub Capability Broker database URL is invalid") from None
+    if dsn_options.get("sslmode") != "verify-full":
+        raise ValueError("GitHub Capability Broker database URL must require sslmode=verify-full")
+    if settings.github_capability_workload_identities is None:
+        raise ValueError("Pinned GitHub Capability workload identities are required")
+
+    raw_app_id = os.getenv("JAS_SI_GITHUB_CAPABILITY_APP_ID")
+    try:
+        app_id = int(raw_app_id) if raw_app_id else None
+    except (TypeError, ValueError):
+        raise ValueError("GitHub Capability App ID must be a positive integer") from None
+    if app_id is None or app_id <= 0:
+        raise ValueError("Dedicated GitHub Capability App ID is required")
+
+    key_path = os.getenv("JAS_SI_GITHUB_CAPABILITY_APP_PRIVATE_KEY_PATH") or None
+    raw_key_b64 = os.getenv("JAS_SI_GITHUB_CAPABILITY_APP_PRIVATE_KEY_B64")
+    key_pem = None
+    if raw_key_b64:
+        from jas_si_agent.github_app_tokens import decode_github_app_private_key_b64
+        key_pem = decode_github_app_private_key_b64(raw_key_b64)
+    if (key_path is None) == (key_pem is None):
+        raise ValueError("Configure exactly one dedicated GitHub Capability App private-key source")
+
+    return replace(
+        settings,
+        github_capability_broker_enabled=True,
+        github_capability_broker_database_url=database_url,
+        github_capability_app_id=app_id,
+        github_capability_app_private_key_path=key_path,
+        github_capability_app_private_key_pem=key_pem,
+    )
