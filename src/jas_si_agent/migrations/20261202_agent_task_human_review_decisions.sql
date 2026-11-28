@@ -197,7 +197,7 @@ DECLARE
     v_decided_at timestamptz;
     v_now timestamptz := pg_catalog.clock_timestamp();
 BEGIN
-    IF NOT pg_catalog.pg_has_role(session_user,'jas_si_runtime','MEMBER') THEN
+    IF session_user <> 'jas_si_runtime' THEN
         RAISE EXCEPTION 'Customer review runtime identity is not authorized'
             USING ERRCODE='42501';
     END IF;
