@@ -1,10 +1,11 @@
 name: JAS-SI Runtime Database Boundary Validation
-# Main-targeted validation: this workflow must exist on the base branch before PR checks can trigger.
 
 on:
   pull_request:
     branches:
       - main
+      - feat/durable-agent-task-store-v1
+      - feat/verifier-inconclusive-review-lifecycle-rebased
     paths:
       - "src/jas_si_agent/api.py"
       - "src/jas_si_agent/api_key_registry.py"
