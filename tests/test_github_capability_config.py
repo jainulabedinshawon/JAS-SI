@@ -81,7 +81,7 @@ class GitHubCapabilityBrokerConfigTests(unittest.TestCase):
                     "JAS_SI_GITHUB_CAPABILITY_BROKER_DATABASE_URL": "postgresql://broker",
                     "JAS_SI_GITHUB_CAPABILITY_APP_ID": "5818164",
                     "JAS_SI_GITHUB_CAPABILITY_APP_PRIVATE_KEY_B64": "dedicated-key",
-                    "JAS_SI_GITHUB_CAPABILITY_WORKLOAD_IDENTITIES": '{"pin":{"principal_id":"worker.1","role":"worker"}}',
+                    "JAS_SI_GITHUB_CAPABILITY_WORKLOAD_IDENTITIES": '{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa":{"principal_id":"worker.1","role":"worker"}}',
                 },
                 clear=True,
             ):
