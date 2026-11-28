@@ -60,7 +60,7 @@ class GitHubCapabilityBrokerConfigTests(unittest.TestCase):
                 clear=True,
             ):
                 with self.assertRaisesRegex(ValueError, "Dedicated GitHub Capability App ID"):
-                    load_github_capability_broker_settings(Settings(environment="preview"))
+                    load_github_capability_broker_settings(Settings.from_env())
 
     def test_broker_accepts_only_dedicated_key_source(self):
         conninfo = types.ModuleType("psycopg.conninfo")
@@ -85,7 +85,7 @@ class GitHubCapabilityBrokerConfigTests(unittest.TestCase):
                 },
                 clear=True,
             ):
-                settings = load_github_capability_broker_settings(Settings(environment="preview"))
+                settings = load_github_capability_broker_settings(Settings.from_env())
 
         self.assertTrue(settings.github_capability_broker_enabled)
         self.assertEqual(settings.github_capability_app_id, 5818164)
