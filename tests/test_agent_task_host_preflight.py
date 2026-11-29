@@ -65,6 +65,9 @@ class AgentTaskHostPreflightTests(unittest.TestCase):
         self.assertIn("membership.inherit_option IS FALSE", query)
         self.assertIn("membership.set_option IS TRUE", query)
         self.assertIn("membership.admin_option IS FALSE", query)
+        self.assertIn("membership.inherit_option IS DISTINCT FROM FALSE", query)
+        self.assertIn("membership.set_option IS DISTINCT FROM TRUE", query)
+        self.assertIn("membership.admin_option IS DISTINCT FROM FALSE", query)
         self.assertEqual(
             params,
             ("jas_si_agent_verifier",
@@ -171,8 +174,8 @@ class AgentTaskHostPreflightTests(unittest.TestCase):
             )
 
     def test_rejects_non_set_only_or_admin_capability_membership(self):
-        # The SQL preflight folds role attributes and the exact capability
-        # membership options into the unsafe-login predicate.
+        # The SQL preflight folds login attributes and every grantor row's
+        # capability membership options into the unsafe-login predicate.
         row = list(self.valid_row(
             "jas_si_agent_worker_login", "jas_si_agent_worker", 5
         ))
