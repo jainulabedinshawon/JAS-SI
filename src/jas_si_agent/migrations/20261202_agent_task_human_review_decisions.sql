@@ -72,7 +72,7 @@ ALTER TABLE public.jas_si_agent_tasks
         (status IN ('queued','running','cancel_requested',
                     'awaiting_verification','human_review_required')
          AND completed_at IS NULL)
-    )) NOT VALID;
+    ) NOT VALID;
 
 -- Install the new checks without an immediate table scan, then validate them
 -- with PostgreSQL's lower-impact validation lock.
