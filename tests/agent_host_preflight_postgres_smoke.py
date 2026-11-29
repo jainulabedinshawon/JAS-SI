@@ -238,6 +238,17 @@ def main() -> None:
     with psycopg.connect(ADMIN_DSN, autocommit=True) as conn:
         with conn.cursor() as cur:
             cur.execute("ALTER ROLE jas_si_agent_worker NOLOGIN")
+            cur.execute("ALTER ROLE jas_si_agent_worker SUPERUSER")
+    expect_denied(
+        "Worker capability role with superuser attribute",
+        WORKER_DSN,
+        "jas_si_agent_worker",
+        "jas_si_agent_worker_login",
+        WORKER_FUNCTIONS,
+    )
+    with psycopg.connect(ADMIN_DSN, autocommit=True) as conn:
+        with conn.cursor() as cur:
+            cur.execute("ALTER ROLE jas_si_agent_worker NOSUPERUSER")
     print("PASS: all real PostgreSQL privilege-boundary smoke tests")
 
 
