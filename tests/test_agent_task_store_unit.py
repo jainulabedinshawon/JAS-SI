@@ -7,7 +7,9 @@ from types import ModuleType
 from unittest.mock import patch
 
 from jas_si_agent.agent_task_store import (
+    AgentTaskAuditIntegrityError,
     AgentTaskIdempotencyConflict,
+    AgentTaskReviewConflict,
     AgentTaskStoreError,
     PostgresAgentTaskStore,
 )
@@ -51,6 +53,66 @@ class TestAgentTaskStoreValidation(unittest.TestCase):
         for payload in (None, [], {"value": float("nan")}, {"value": object()}):
             with self.subTest(payload=payload), self.assertRaises(ValueError):
                 self.store._validate_request(**{**self.valid(), "input_payload": payload})
+
+    def _psycopg_with_sqlstate(self, sqlstate):
+        class FakeDatabaseError(Exception):
+            def __init__(self):
+                super().__init__("database rejected review")
+                self.sqlstate = sqlstate
+
+        class FakeCursor:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def execute(self, query, params):
+                raise FakeDatabaseError()
+
+        class FakeConnection:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def cursor(self):
+                return FakeCursor()
+
+        psycopg = ModuleType("psycopg")
+        psycopg.connect = lambda dsn: FakeConnection()
+        return psycopg
+
+    def _record_review(self):
+        return self.store.record_human_review_decision(
+            task_id=uuid.uuid4(),
+            tenant_id=uuid.uuid4(),
+            reviewer_account_id=uuid.uuid4(),
+            decision="close_unverified",
+            reason_code="OWNER_CONFIRMED",
+            idempotency_key="review-001",
+        )
+
+    def test_review_idempotency_and_serialization_conflicts_map_to_409_error(self):
+        for sqlstate in ("J0001", "40001"):
+            with self.subTest(sqlstate=sqlstate):
+                psycopg = self._psycopg_with_sqlstate(sqlstate)
+                with patch.dict(sys.modules, {"psycopg": psycopg}):
+                    with self.assertRaises(AgentTaskReviewConflict):
+                        self._record_review()
+
+    def test_review_invalid_parameter_sqlstate_is_not_a_conflict(self):
+        psycopg = self._psycopg_with_sqlstate("22023")
+        with patch.dict(sys.modules, {"psycopg": psycopg}):
+            with self.assertRaises(ValueError):
+                self._record_review()
+
+    def test_append_only_trigger_sqlstate_is_integrity_error_not_conflict(self):
+        psycopg = self._psycopg_with_sqlstate("55000")
+        with patch.dict(sys.modules, {"psycopg": psycopg}):
+            with self.assertRaises(AgentTaskAuditIntegrityError):
+                self._record_review()
 
     def test_get_review_metadata_uses_tenant_scoped_database_routine(self):
         cursor = type("Cursor", (), {
