@@ -22,14 +22,13 @@ $preflight$;
 
 -- task_id is already a primary key, so the pair is logically unique. PostgreSQL
 -- still requires a matching unique key for a composite foreign-key reference.
-GRANT CREATE ON SCHEMA public TO jas_si_agent_task_owner;
-SET LOCAL ROLE jas_si_agent_task_owner;
+-- jas_si_agent_tasks is owned by neondb_owner in the canonical
+-- migration chain. Create the supporting unique index and grant the temporary
+-- FK privilege as that actual owner, not as the task routine role.
 CREATE UNIQUE INDEX IF NOT EXISTS jas_si_agent_tasks_task_tenant_pair_uq
     ON public.jas_si_agent_tasks(task_id,tenant_id);
 GRANT REFERENCES (task_id,tenant_id) ON TABLE public.jas_si_agent_tasks
     TO jas_si_agent_review_audit_owner;
-RESET ROLE;
-REVOKE CREATE ON SCHEMA public FROM jas_si_agent_task_owner;
 
 GRANT CREATE ON SCHEMA public TO jas_si_agent_review_audit_owner;
 SET LOCAL ROLE jas_si_agent_review_audit_owner;
@@ -64,10 +63,10 @@ REVOKE CREATE ON SCHEMA public FROM jas_si_agent_review_audit_owner;
 
 -- FK metadata persists independently of the REFERENCES grant. Do not leave
 -- the audit owner with a permanent REFERENCES capability on the task table.
-SET LOCAL ROLE jas_si_agent_task_owner;
+-- The migration executor is the task table owner, so it can revoke
+-- the temporary REFERENCES privilege after the composite FK is installed.
 REVOKE REFERENCES (task_id,tenant_id) ON TABLE public.jas_si_agent_tasks
     FROM jas_si_agent_review_audit_owner;
-RESET ROLE;
 
 DO $assert$
 DECLARE
