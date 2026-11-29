@@ -88,6 +88,23 @@ search_path/PUBLIC EXECUTE state, forced RLS, workload-role ACLs, and
 ENABLE ALWAYS trigger state. The API rechecks this boundary after a bounded
 30-second cache TTL and fails closed when revalidation fails.
 
+## Historical task-constraint migration
+
+The Human Review migration must run after the historical GitHub capability
+migrations `20261215` and `20261216`, even though its filename sorts earlier.
+The disposable PostgreSQL 16 replay fixture explicitly applies that historical
+order, snapshots the task-constraint catalog, then applies migrations
+`20261202`, `20261203`, and `20261204`. It verifies that only the two
+intended task constraints change and that the final catalog is valid, then
+replays the complete migration chain a second time.
+
+The replacement task status and completion CHECK constraints are added as
+`NOT VALID` and then explicitly validated. This avoids forcing the full table
+scan during the initial ADD CONSTRAINT operation; validation still scans the
+existing rows under PostgreSQL's lower-impact validation lock. The old
+constraints are replaced because the Human Review states extend the permitted
+status and completion-state combinations.
+
 ## Required validation
 
 1. Exact-head migration replay twice on PostgreSQL 16, including the seeded
