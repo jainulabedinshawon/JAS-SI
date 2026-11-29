@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import uuid
 
 import psycopg
 
@@ -117,6 +118,214 @@ def main() -> None:
                 require(set_option is True, f"{login} membership cannot SET ROLE")
                 require(admin_option is False, f"{login} unexpectedly has ADMIN OPTION")
                 require(grantor == "neondb_owner", f"{login} grantor changed unexpectedly: {grantor}")
+
+    # Exercise the actual SECURITY DEFINER trigger with distinct database
+    # principals. The fixture table keeps this regression isolated from task
+    # data while invoking the exact trigger function installed by migration.
+    fixture = "jas_si_agent_db_principal_binding_test"
+    instance_pairs = (
+        ("jas_si_agent_worker_login_bind_a", "jas_si_agent_worker"),
+        ("jas_si_agent_worker_login_bind_b", "jas_si_agent_worker"),
+        ("jas_si_agent_verifier_login_bind_a", "jas_si_agent_verifier"),
+        ("jas_si_agent_verifier_login_bind_b", "jas_si_agent_verifier"),
+    )
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        with conn.cursor() as cur:
+            cur.execute(f"DROP TABLE IF EXISTS public.{fixture}")
+            for login, capability in instance_pairs:
+                cur.execute(f'DROP ROLE IF EXISTS "{login}"')
+                cur.execute(
+                    f'CREATE ROLE "{login}" LOGIN NOINHERIT NOSUPERUSER '
+                    "NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
+                )
+                cur.execute(
+                    f'GRANT "{capability}" TO "{login}" '
+                    "WITH ADMIN FALSE, INHERIT FALSE, SET TRUE"
+                )
+            cur.execute(
+                f"""CREATE TABLE public.{fixture} (
+                    id integer PRIMARY KEY,
+                    lease_owner text,
+                    lease_expires_at timestamptz,
+                    lease_fence bigint NOT NULL DEFAULT 0,
+                    lease_owner_principal name,
+                    verifier_claim_token uuid,
+                    verifier_claimed_at timestamptz,
+                    verifier_lease_expires_at timestamptz,
+                    verifier_claim_owner name
+                )"""
+            )
+            cur.execute(
+                f"""CREATE TRIGGER jas_si_agent_db_principal_test_guard
+                    BEFORE UPDATE ON public.{fixture}
+                    FOR EACH ROW
+                    EXECUTE FUNCTION public.jas_si_agent_task_bind_db_principal()"""
+            )
+            cur.execute(
+                f"INSERT INTO public.{fixture}(id) VALUES (1),(2),(3),(4)"
+            )
+            # Legacy active leases/claims are deliberately unbound and must
+            # fail closed until expiry rather than being silently adopted.
+            cur.execute(
+                f"""UPDATE public.{fixture}
+                       SET lease_owner='legacy-worker',
+                           lease_expires_at=clock_timestamp()+interval '20 seconds'
+                     WHERE id=3"""
+            )
+            cur.execute(
+                f"""UPDATE public.{fixture}
+                       SET verifier_claim_token=%s,
+                           verifier_claimed_at=clock_timestamp(),
+                           verifier_lease_expires_at=clock_timestamp()+interval '20 seconds'
+                     WHERE id=4""",
+                (uuid.uuid4(),),
+            )
+
+    def as_instance(login: str, capability: str, statement: str, params=()) -> None:
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            with conn.cursor() as cur:
+                cur.execute(f'SET SESSION AUTHORIZATION "{login}"')
+                cur.execute(f'SET ROLE "{capability}"')
+                cur.execute(statement, params)
+
+    def expect_principal_denied(label: str, login: str, capability: str, statement: str, params=()) -> None:
+        try:
+            as_instance(login, capability, statement, params)
+        except psycopg.Error as exc:
+            require(exc.sqlstate == "42501", f"{label} failed with unexpected SQLSTATE: {exc.sqlstate}")
+            print(f"PASS: {label} rejected by database-principal trigger")
+            return
+        raise SystemExit(f"FAIL: {label} crossed the database-principal boundary")
+
+    worker_a, worker_b = instance_pairs[0][0], instance_pairs[1][0]
+    verifier_a, verifier_b = instance_pairs[2][0], instance_pairs[3][0]
+    worker_role = "jas_si_agent_worker"
+    verifier_role = "jas_si_agent_verifier"
+
+    as_instance(
+        worker_a, worker_role,
+        f"""UPDATE public.{fixture}
+               SET lease_owner='worker-a',
+                   lease_expires_at=clock_timestamp()+interval '2 seconds',
+                   lease_fence=1
+             WHERE id=1""",
+    )
+    with psycopg.connect(dsn) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"SELECT lease_owner_principal::text FROM public.{fixture} WHERE id=1"
+            )
+            require(cur.fetchone()[0] == worker_a, "Worker lease was not bound to session_user")
+    expect_principal_denied(
+        "second Worker cannot renew a live lease owned by another login",
+        worker_b, worker_role,
+        f"""UPDATE public.{fixture}
+               SET lease_expires_at=clock_timestamp()+interval '10 seconds'
+             WHERE id=1""",
+    )
+    as_instance(
+        worker_a, worker_role,
+        f"""UPDATE public.{fixture}
+               SET lease_expires_at=clock_timestamp()+interval '2 seconds'
+             WHERE id=1""",
+    )
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT pg_catalog.pg_sleep(2.1)")
+    as_instance(
+        worker_b, worker_role,
+        f"""UPDATE public.{fixture}
+               SET lease_owner=NULL,lease_expires_at=NULL
+             WHERE id=1""",
+    )
+    as_instance(
+        worker_b, worker_role,
+        f"""UPDATE public.{fixture}
+               SET lease_owner='worker-b',
+                   lease_expires_at=clock_timestamp()+interval '10 seconds',
+                   lease_fence=2
+             WHERE id=1""",
+    )
+    expect_principal_denied(
+        "former Worker cannot clear or mutate a reclaimed live lease",
+        worker_a, worker_role,
+        f"""UPDATE public.{fixture}
+               SET lease_owner=NULL,lease_expires_at=NULL
+             WHERE id=1""",
+    )
+    expect_principal_denied(
+        "legacy unbound Worker lease cannot be adopted while active",
+        worker_a, worker_role,
+        f"""UPDATE public.{fixture}
+               SET lease_expires_at=clock_timestamp()+interval '10 seconds'
+             WHERE id=3""",
+    )
+
+    verifier_token_a, verifier_token_b = uuid.uuid4(), uuid.uuid4()
+    as_instance(
+        verifier_a, verifier_role,
+        f"""UPDATE public.{fixture}
+               SET verifier_claim_token=%s,
+                   verifier_claimed_at=clock_timestamp(),
+                   verifier_lease_expires_at=clock_timestamp()+interval '2 seconds'
+             WHERE id=2""",
+        (verifier_token_a,),
+    )
+    with psycopg.connect(dsn) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"SELECT verifier_claim_owner::text FROM public.{fixture} WHERE id=2"
+            )
+            require(cur.fetchone()[0] == verifier_a, "Verifier claim was not bound to session_user")
+    expect_principal_denied(
+        "second Verifier cannot mutate a live claim owned by another login",
+        verifier_b, verifier_role,
+        f"""UPDATE public.{fixture}
+               SET verifier_lease_expires_at=clock_timestamp()+interval '10 seconds'
+             WHERE id=2""",
+    )
+    as_instance(
+        verifier_a, verifier_role,
+        f"""UPDATE public.{fixture}
+               SET verifier_lease_expires_at=clock_timestamp()+interval '2 seconds'
+             WHERE id=2""",
+    )
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT pg_catalog.pg_sleep(2.1)")
+    as_instance(
+        verifier_b, verifier_role,
+        f"""UPDATE public.{fixture}
+               SET verifier_claim_token=%s,
+                   verifier_claimed_at=clock_timestamp(),
+                   verifier_lease_expires_at=clock_timestamp()+interval '10 seconds'
+             WHERE id=2""",
+        (verifier_token_b,),
+    )
+    expect_principal_denied(
+        "former Verifier cannot clear or finalize another login's live claim",
+        verifier_a, verifier_role,
+        f"""UPDATE public.{fixture}
+               SET verifier_claim_token=NULL,
+                   verifier_claimed_at=NULL,
+                   verifier_lease_expires_at=NULL
+             WHERE id=2""",
+    )
+    expect_principal_denied(
+        "legacy unbound Verifier claim cannot be adopted while active",
+        verifier_a, verifier_role,
+        f"""UPDATE public.{fixture}
+               SET verifier_claim_token=%s
+             WHERE id=4""",
+        (uuid.uuid4(),),
+    )
+
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        with conn.cursor() as cur:
+            cur.execute(f"DROP TABLE public.{fixture}")
+            for login, capability in instance_pairs:
+                cur.execute(f'REVOKE "{capability}" FROM "{login}"')
+                cur.execute(f'DROP ROLE "{login}"')
 
     print(
         "PASS: Neon-like cloud_admin -> neondb_owner -> Worker/Verifier "
