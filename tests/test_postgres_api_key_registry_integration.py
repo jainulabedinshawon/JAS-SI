@@ -62,7 +62,6 @@ class TestPostgresApiKeyRegistry(unittest.TestCase):
                         cursor.execute(
                             f"CREATE ROLE {role} NOLOGIN"
                         )
-                cursor.execute("CREATE ROLE jas_si_customer_runtime NOLOGIN")
                 for migration in migrations:
                     cursor.execute(migration.read_text(encoding="utf-8"))
 
