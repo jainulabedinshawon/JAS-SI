@@ -2,7 +2,7 @@
 
 ## Status
 
-- Status: CI-tested candidate; security review changes required. Code commit `bb8956aeab471c50a6b86bc77db00e5503a90185` passed all 13 exact-head workflows. This documentation follow-up does not change runtime code; its new head will receive its own checks.
+- Status: CI-tested candidate; security review changes required. Code commit `923e85d8be9361f272d5e36db5dd77ca7fcd46b6` has 12/13 exact-head workflows passed; Live Console Validation is still queued. Agent Task Review Validation, PostgreSQL 16 migration replay, PostgreSQL adapter integration, and all other completed workflows passed.
 - Staging integration: NOT VERIFIED for migrations `20261202` and `20261203`.
 - Production verification: NOT PERFORMED.
 
@@ -35,6 +35,15 @@ runtime, provisioner, and task-owner identities after its first migration pass. 
 second pass must remove them and prove that no forbidden column ACL remains. This is
 a regression fixture in the workflow. Exact-head CI evidence is required for every
 subsequent migration or readiness-boundary change.
+
+## Decision error classification
+
+Human Review decision conflicts use the dedicated SQLSTATE `J0001`; serialization
+races use `40001` and map to HTTP 409. Invalid parameters use `22023` and map
+to HTTP 422. The append-only trigger's `55000` is not treated as a client
+conflict: it raises an integrity-specific store error, returns HTTP 503, and
+emits a `human_review_audit_integrity_failure` security event. Unit and API
+regressions cover these mappings.
 
 ## Tenant and reviewer identity binding
 
