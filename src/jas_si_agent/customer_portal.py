@@ -166,11 +166,11 @@ async function loadReviewQueue(){
    item.appendChild(details);
    const more=document.createElement('button');more.type='button';more.className='secondary';
    more.textContent='Request more evidence';
-   more.addEventListener('click',()=>submitReviewDecision(task.task_id,'request_more_evidence','MORE_EVIDENCE_REQUESTED'));
+   more.addEventListener('click',()=>submitReviewDecision(task.task_id,'request_more_evidence','MORE_EVIDENCE_REQUESTED',item));
    item.appendChild(more);
    const close=document.createElement('button');close.type='button';close.className='secondary';
    close.textContent='Close as unverified';
-   close.addEventListener('click',()=>submitReviewDecision(task.task_id,'close_unverified','CUSTOMER_CLOSED_UNVERIFIED'));
+   close.addEventListener('click',()=>submitReviewDecision(task.task_id,'close_unverified','CUSTOMER_CLOSED_UNVERIFIED',item));
    item.appendChild(close);
    const history=document.createElement('button');history.type='button';history.className='secondary';
    history.textContent='View decision history';
@@ -180,16 +180,29 @@ async function loadReviewQueue(){
   }
  }catch(error){note.textContent=error.message}
 }
-async function submitReviewDecision(taskId,decision,reasonCode){
+const reviewIdempotencyKeys=new Map();
+const reviewRequestsInFlight=new Set();
+async function submitReviewDecision(taskId,decision,reasonCode,item){
+ const requestKey=taskId+':'+decision;
+ if(reviewRequestsInFlight.has(requestKey))return;
  if(!window.confirm('Record '+decision.replaceAll('_',' ')+' for this task? This will not mark it successful.'))return;
+ let idempotencyKey=reviewIdempotencyKeys.get(requestKey);
+ if(!idempotencyKey){idempotencyKey=crypto.randomUUID();reviewIdempotencyKeys.set(requestKey,idempotencyKey)}
+ reviewRequestsInFlight.add(requestKey);
+ if(item)item.querySelectorAll('button').forEach(button=>button.disabled=true);
  notice.textContent='Saving Human Review decision…';
  try{
   const data=await request('/v1/customer/agent/tasks/'+encodeURIComponent(taskId)+'/review',{
    decision:decision,reason_code:reasonCode
-  },crypto.randomUUID());
+  },idempotencyKey);
+  reviewIdempotencyKeys.delete(requestKey);
   notice.textContent='Review decision saved. Task status: '+data.task_status+'. Verified Success: no.';
   await loadReviewQueue();
  }catch(error){notice.textContent=error.message}
+ finally{
+  reviewRequestsInFlight.delete(requestKey);
+  if(item)item.querySelectorAll('button').forEach(button=>button.disabled=false);
+ }
 }
 async function loadReviewHistory(taskId,parent){
  try{
