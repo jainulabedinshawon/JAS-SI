@@ -992,8 +992,46 @@ jobs:
               if review_event_count != 2:
                   raise SystemExit(f"Expected two immutable review events, found {review_event_count}")
 
-              # Even the isolated audit-table owner cannot mutate review events;
-              # UPDATE and TRUNCATE triggers must reject changes.
+              # With the database guard enabled, ordinary UPDATE and TRUNCATE
+              # statements must be rejected. This does not claim protection from
+              # a privileged owner who can alter or disable the trigger.
+              cur.execute("""
+                  SELECT count(*)=2 AND pg_catalog.bool_and(t.tgenabled='A')
+                    FROM pg_catalog.pg_trigger t
+                   WHERE t.tgrelid='public.jas_si_agent_task_review_events'::regclass
+                     AND t.tgname IN (
+                       'jas_si_agent_task_review_events_immutable',
+                       'jas_si_agent_task_review_events_no_truncate'
+                     )
+              """)
+              if cur.fetchone()[0] is not True:
+                  raise SystemExit("Human review audit triggers are not ENABLE ALWAYS")
+
+              cur.execute("""
+                  SELECT
+                    pg_catalog.has_table_privilege(
+                      'jas_si_agent_task_owner',
+                      'public.jas_si_agent_task_review_events','TRIGGER'
+                    )
+                    OR pg_catalog.has_table_privilege(
+                      'jas_si_agent_task_owner',
+                      'public.jas_si_agent_task_review_events','UPDATE'
+                    )
+                    OR pg_catalog.has_table_privilege(
+                      'jas_si_agent_task_owner',
+                      'public.jas_si_agent_task_review_events','DELETE'
+                    )
+                    OR pg_catalog.has_table_privilege(
+                      'jas_si_agent_task_owner',
+                      'public.jas_si_agent_task_review_events','TRUNCATE'
+                    )
+                    OR pg_catalog.has_table_privilege(
+                      'jas_si_agent_task_owner',
+                      'public.jas_si_agent_task_review_events','REFERENCES'
+                    )
+              """)
+              if cur.fetchone()[0]:
+                  raise SystemExit("Task owner retains mutation/trigger privileges on review audit")
               cur.execute("SET ROLE jas_si_agent_review_audit_owner")
               cur.execute("SAVEPOINT review_audit_update_guard")
               try:
