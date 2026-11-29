@@ -68,6 +68,7 @@ from jas_si_agent.api_key_registry import (
 )
 from jas_si_agent.usage_meter import PostgresUsageMeter, UsageQuotaExceeded
 from jas_si_agent.agent_task_store import (
+    AgentTaskAuditIntegrityError,
     AgentTaskIdempotencyConflict,
     AgentTaskReviewConflict,
     AgentTaskNotFound,
@@ -1795,6 +1796,7 @@ def decide_agent_task_human_review(
     task_id: str,
     payload: AgentTaskHumanReviewRequest,
     request: Request,
+    event_store: SecurityEventStore = Depends(get_security_event_store),
 ) -> dict:
     """Record a tenant-owner review decision using the browser's live session."""
     account = _require_customer_session(request)
@@ -1836,7 +1838,22 @@ def decide_agent_task_human_review(
             status_code=409,
             detail="Task review decision conflicts with its current state",
         ) from None
-    except (AgentTaskStoreError, ValueError):
+    except AgentTaskAuditIntegrityError:
+        _log_security_event(
+            "human_review_audit_integrity_failure",
+            request,
+            event_store,
+            task_id=str(parsed_task_id),
+            reason_code="append_only_guard_rejected_mutation",
+            sqlstate="55000",
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Human review audit integrity check failed",
+        ) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except AgentTaskStoreError:
         raise HTTPException(
             status_code=503,
             detail="Human review decision could not be securely persisted",
