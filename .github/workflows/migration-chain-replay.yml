@@ -996,7 +996,14 @@ jobs:
               # statements must be rejected. This does not claim protection from
               # a privileged owner who can alter or disable the trigger.
               cur.execute("""
-                  SELECT count(*)=2 AND pg_catalog.bool_and(t.tgenabled='A')
+                  SELECT count(*)=2 AND pg_catalog.bool_and(
+                           t.tgenabled='A'
+                           AND (
+                             (t.tgname='jas_si_agent_task_review_events_immutable' AND t.tgtype=27)
+                             OR
+                             (t.tgname='jas_si_agent_task_review_events_no_truncate' AND t.tgtype=34)
+                           )
+                         )
                     FROM pg_catalog.pg_trigger t
                    WHERE t.tgrelid='public.jas_si_agent_task_review_events'::regclass
                      AND t.tgname IN (
