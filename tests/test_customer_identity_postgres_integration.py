@@ -109,8 +109,7 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
             for owner_role in owner_roles:
                 cur.execute(
                     f'GRANT "{owner_role}" TO neondb_owner '
-                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE "
-                    "GRANTED BY cloud_admin"
+                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
                 )
             cur.execute("RESET SESSION AUTHORIZATION")
             cur.execute("SET SESSION AUTHORIZATION neondb_owner")
