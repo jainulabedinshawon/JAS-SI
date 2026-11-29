@@ -2,7 +2,7 @@
 
 ## Status
 
-- Status: CI-tested candidate; security review changes required. The latest audit-boundary hardening commit is pending exact-head CI.
+- Status: CI-tested candidate; security review changes required. Code commit `bb8956aeab471c50a6b86bc77db00e5503a90185` passed all 13 exact-head workflows. This documentation follow-up does not change runtime code; its new head will receive its own checks.
 - Staging integration: NOT VERIFIED for migrations `20261202` and `20261203`.
 - Production verification: NOT PERFORMED.
 
@@ -35,6 +35,29 @@ runtime, provisioner, and task-owner identities after its first migration pass. 
 second pass must remove them and prove that no forbidden column ACL remains. This is
 a regression fixture in the workflow. Exact-head CI evidence is required for every
 subsequent migration or readiness-boundary change.
+
+## Tenant and reviewer identity binding
+
+The customer identity migration defines `account_id` as the customer-account
+primary key and enforces `tenant_id UNIQUE`, so the current schema permits one
+customer account per tenant. The Human Review request model forbids caller-supplied
+`tenant_id` and `reviewer_account_id`; both are derived from the authenticated
+customer session. API regression coverage checks both the derived identity and
+rejection of identity injection.
+
+The task database now has a validated composite foreign key from
+`jas_si_agent_task_review_events(task_id, tenant_id)` to
+`jas_si_agent_tasks(task_id, tenant_id)`. A PostgreSQL integration fixture
+attempts to pair a valid task with a different tenant and requires SQLSTATE
+`23503`. This closes the cross-tenant task/event mismatch at the database
+boundary.
+
+There is intentionally no direct foreign key from `reviewer_account_id` to
+the customer-account table: the customer identity/session store is a separate
+service/database boundary in deployed configuration. The API's authenticated
+session-to-account mapping remains the authority for reviewer identity. If that
+boundary is later collapsed into one database, a composite account/tenant FK
+can be considered; it must not be simulated with an unverified mirror table.
 
 ## Append-only boundary and privilege limitation
 
