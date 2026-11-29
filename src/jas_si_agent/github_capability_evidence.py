@@ -54,8 +54,13 @@ def _file_evidence(client, *, task_id, repository, commit_sha, paths, role, leas
             verifier_claim_token=verifier_claim_token,
         )
         content = item.get("content")
-        if not isinstance(content, bytes):
-            raise ValueError("Broker client returned invalid file content")
+        if (
+            item.get("repository", "").casefold() != repository.casefold()
+            or item.get("commit_sha") != commit_sha
+            or item.get("path") != path
+            or not isinstance(content, bytes)
+        ):
+            raise ValueError("Broker client returned file data outside the requested task scope")
         expected_blob_sha = hashlib.sha1(
             b"blob " + str(len(content)).encode("ascii") + b"\0" + content
         ).hexdigest()
