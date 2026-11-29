@@ -92,6 +92,20 @@ The live FastAPI `/openapi.json` contract includes explicit request/response sch
 The `GET /v1/agent/tasks/{task_id}` route reads the task through the tenant-scoped task routine and then calls the database-owned `jas_si_agent_task_review_metadata` routine using the same API-key ID, candidate digest, and task ID. It exposes only the sanitized review flag, `INCONCLUSIVE` status, and bounded reason code when the persisted task has reached `human_review_required`. A normal task remains `NOT_VERIFIED`; this metadata does not claim a successful outcome. Missing or unauthorized review metadata fails closed with HTTP 503 rather than silently omitting the review state.
 
 
+### Tenant-owner Human Review lifecycle
+
+The Main-compatible integration candidate adds three customer-session routes:
+
+- `GET /v1/customer/agent/tasks/review-queue` returns bounded, sanitized queue metadata for the session tenant.
+- `GET /v1/customer/agent/tasks/{task_id}/review-history` returns append-only decision history for a task in that tenant.
+- `POST /v1/customer/agent/tasks/{task_id}/review` requires the customer session, matching `X-JAS-SI-CSRF` cookie/header, and an `Idempotency-Key`.
+
+The API derives both tenant and reviewer account identifiers from the authenticated customer session; callers cannot submit either identity in JSON. The current customer schema has one active account per tenant. If that invariant is relaxed, explicit reviewer roles and membership checks must be added before multi-account review is enabled.
+
+Only `request_more_evidence` and `close_unverified` are accepted. A reviewer cannot assert `succeeded`, manufacture independent evidence, or mark a task Verified Success. Closing a task produces the terminal `closed_unverified` state. Every accepted decision is persisted through database-owned routines to append-only audit events. Those routines require the exact `jas_si_runtime` database login; a webhook login that merely inherits the general runtime role is denied.
+
+**Status:** IMPLEMENTED in the PR #162 integration candidate. Exact-head Python review tests, runtime database-boundary tests, security verification, and PostgreSQL 16 clean migration replay have passed at the currently verified candidate head. Staging catalog application and Production deployment/verification remain NOT VERIFIED / NOT PERFORMED. The customer database routine trusts the API's session-to-account mapping; it does not independently authenticate a browser user.
+
 ### GitHub repository-read task input boundary
 
 The `github.read_repository` task type accepts exactly three input fields: `repository`, `commit_sha`, and `paths`. The API validates an owner/repository identifier, a full lowercase 40-character immutable commit SHA, and between 1 and 10 unique relative file paths (maximum 500 characters each). Absolute paths, traversal segments, backslashes, NUL bytes, duplicate paths, and unknown input fields are rejected with HTTP 422 before task persistence. This is request-shape validation only; it does not enable task submission or establish repository access. The task-submission switch remains fail-closed until the worker host is independently ready.
