@@ -383,6 +383,21 @@ class PostgresAgentTaskStore:
                      NOT pg_catalog.has_any_column_privilege(
                        session_user,'public.jas_si_agent_task_review_events','REFERENCES'
                      ),
+                     pg_catalog.has_table_privilege(
+                       'jas_si_agent_task_owner','public.jas_si_agent_task_review_events','UPDATE'
+                     ) OR pg_catalog.has_table_privilege(
+                       'jas_si_agent_task_owner','public.jas_si_agent_task_review_events','DELETE'
+                     ) OR pg_catalog.has_table_privilege(
+                       'jas_si_agent_task_owner','public.jas_si_agent_task_review_events','TRUNCATE'
+                     ) OR pg_catalog.has_table_privilege(
+                       'jas_si_agent_task_owner','public.jas_si_agent_task_review_events','REFERENCES'
+                     ) OR pg_catalog.has_table_privilege(
+                       'jas_si_agent_task_owner','public.jas_si_agent_task_review_events','TRIGGER'
+                     ) OR NOT pg_catalog.has_table_privilege(
+                       'jas_si_agent_task_owner','public.jas_si_agent_task_review_events','SELECT'
+                     ) OR NOT pg_catalog.has_table_privilege(
+                       'jas_si_agent_task_owner','public.jas_si_agent_task_review_events','INSERT'
+                     ),
                      NOT EXISTS (
                        SELECT 1
                          FROM (VALUES
@@ -439,13 +454,13 @@ class PostgresAgentTaskStore:
                        SELECT 1 FROM pg_catalog.pg_trigger t
                         WHERE t.tgrelid='public.jas_si_agent_task_review_events'::regclass
                           AND t.tgname='jas_si_agent_task_review_events_immutable'
-                          AND t.tgenabled='O'
+                          AND t.tgenabled='A'
                      ),
                      EXISTS (
                        SELECT 1 FROM pg_catalog.pg_trigger t
                         WHERE t.tgrelid='public.jas_si_agent_task_review_events'::regclass
                           AND t.tgname='jas_si_agent_task_review_events_no_truncate'
-                          AND t.tgenabled='O'
+                          AND t.tgenabled='A'
                      )
                 """
             )
