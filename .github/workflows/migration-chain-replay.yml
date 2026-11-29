@@ -207,6 +207,13 @@ jobs:
                       f'GRANT "{owner_role}" TO neondb_owner '
                       "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
                   )
+              # Neon grants neondb_owner ADMIN OPTION on the dedicated host LOGINs;
+              # this is required to ALTER ROLE NOINHERIT during the migration.
+              for agent_login in ("jas_si_agent_worker_login", "jas_si_agent_verifier_login"):
+                  cur.execute(
+                      f'GRANT "{agent_login}" TO neondb_owner '
+                      "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
+                  )
               cur.execute("RESET SESSION AUTHORIZATION")
               cur.execute("SET SESSION AUTHORIZATION neondb_owner")
               # Emit membership provenance before fail-closed owner-role checks.
