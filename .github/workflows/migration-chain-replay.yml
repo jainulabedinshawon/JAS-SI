@@ -913,7 +913,7 @@ jobs:
                       ),
                   )
               except psycopg.Error as exc:
-                  if exc.sqlstate != "22023":
+                  if exc.sqlstate != "J0001":
                       raise
                   cur.execute("ROLLBACK TO SAVEPOINT review_conflicting_replay")
               else:
