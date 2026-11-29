@@ -126,10 +126,18 @@ CREATE POLICY jas_si_agent_task_review_owner_all
     USING (true) WITH CHECK (true);
 DROP POLICY IF EXISTS jas_si_agent_task_review_routine_all
     ON public.jas_si_agent_task_review_events;
-CREATE POLICY jas_si_agent_task_review_routine_all
+DROP POLICY IF EXISTS jas_si_agent_task_review_routine_select
+    ON public.jas_si_agent_task_review_events;
+DROP POLICY IF EXISTS jas_si_agent_task_review_routine_insert
+    ON public.jas_si_agent_task_review_events;
+CREATE POLICY jas_si_agent_task_review_routine_select
     ON public.jas_si_agent_task_review_events
-    FOR ALL TO jas_si_agent_task_owner
-    USING (true) WITH CHECK (true);
+    FOR SELECT TO jas_si_agent_task_owner
+    USING (true);
+CREATE POLICY jas_si_agent_task_review_routine_insert
+    ON public.jas_si_agent_task_review_events
+    FOR INSERT TO jas_si_agent_task_owner
+    WITH CHECK (true);
 REVOKE ALL ON TABLE public.jas_si_agent_task_review_events
     FROM PUBLIC,jas_si_runtime,jas_si_provisioner;
 
@@ -155,9 +163,10 @@ BEGIN
 END
 $block$;
 
-GRANT SELECT,INSERT,TRIGGER ON TABLE public.jas_si_agent_task_review_events
+GRANT SELECT,INSERT ON TABLE public.jas_si_agent_task_review_events
     TO jas_si_agent_task_owner;
-REVOKE UPDATE,DELETE,TRUNCATE,REFERENCES ON TABLE public.jas_si_agent_task_review_events
+REVOKE UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER
+    ON TABLE public.jas_si_agent_task_review_events
     FROM jas_si_agent_task_owner;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA public FROM jas_si_agent_review_audit_owner;
@@ -187,11 +196,15 @@ DROP TRIGGER IF EXISTS jas_si_agent_task_review_events_immutable
 CREATE TRIGGER jas_si_agent_task_review_events_immutable
     BEFORE UPDATE OR DELETE ON public.jas_si_agent_task_review_events
     FOR EACH ROW EXECUTE FUNCTION public.jas_si_agent_task_review_event_immutable();
+ALTER TABLE public.jas_si_agent_task_review_events
+    ENABLE ALWAYS TRIGGER jas_si_agent_task_review_events_immutable;
 DROP TRIGGER IF EXISTS jas_si_agent_task_review_events_no_truncate
     ON public.jas_si_agent_task_review_events;
 CREATE TRIGGER jas_si_agent_task_review_events_no_truncate
     BEFORE TRUNCATE ON public.jas_si_agent_task_review_events
     FOR EACH STATEMENT EXECUTE FUNCTION public.jas_si_agent_task_review_event_immutable();
+ALTER TABLE public.jas_si_agent_task_review_events
+    ENABLE ALWAYS TRIGGER jas_si_agent_task_review_events_no_truncate;
 RESET ROLE;
 
 SET LOCAL ROLE jas_si_agent_task_owner;
@@ -414,13 +427,13 @@ BEGIN
            SELECT 1 FROM pg_catalog.pg_trigger t
             WHERE t.tgrelid='public.jas_si_agent_task_review_events'::regclass
               AND t.tgname='jas_si_agent_task_review_events_immutable'
-              AND t.tgenabled='O'
+              AND t.tgenabled='A'
        )
        OR NOT EXISTS (
            SELECT 1 FROM pg_catalog.pg_trigger t
             WHERE t.tgrelid='public.jas_si_agent_task_review_events'::regclass
               AND t.tgname='jas_si_agent_task_review_events_no_truncate'
-              AND t.tgenabled='O'
+              AND t.tgenabled='A'
        ) THEN
         RAISE EXCEPTION 'Human review append-only audit boundary invalid';
     END IF;
