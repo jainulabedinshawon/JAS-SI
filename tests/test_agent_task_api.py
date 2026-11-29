@@ -2,8 +2,8 @@
 
 from datetime import datetime, timezone
 from types import SimpleNamespace
+import time
 import uuid
-from types import SimpleNamespace
 from unittest import TestCase
 
 from fastapi import HTTPException, Request
@@ -71,6 +71,7 @@ class FakeTaskStore:
         self.review_decisions = []
         self.review_queue_requests = []
         self.review_history_requests = []
+        self.review_schema_checks = 0
 
     def create(self, **kwargs):
         self.created.append(kwargs)
@@ -122,6 +123,7 @@ class FakeTaskStore:
         }
 
     def verify_review_schema(self):
+        self.review_schema_checks += 1
         return True
 
     def record_human_review_decision(self, **kwargs):
@@ -172,6 +174,16 @@ class TestAgentTaskAPI(TestCase):
         api.app.state.agent_task_store = self.store
         self.addCleanup(self._restore_task_store)
 
+        self.old_review_boundary_store = getattr(
+            api.app.state, "agent_task_review_boundary_store", None
+        )
+        self.old_review_boundary_verified_at = getattr(
+            api.app.state, "agent_task_review_boundary_verified_at", None
+        )
+        api.app.state.agent_task_review_boundary_store = None
+        api.app.state.agent_task_review_boundary_verified_at = None
+        self.addCleanup(self._restore_review_boundary_cache)
+
         self.old_customer_identity_store = getattr(
             api.app.state, "customer_identity_store", None
         )
@@ -217,6 +229,12 @@ class TestAgentTaskAPI(TestCase):
                 delattr(api.app.state, "agent_task_store")
         else:
             api.app.state.agent_task_store = self.old_task_store
+
+    def _restore_review_boundary_cache(self):
+        api.app.state.agent_task_review_boundary_store = self.old_review_boundary_store
+        api.app.state.agent_task_review_boundary_verified_at = (
+            self.old_review_boundary_verified_at
+        )
 
     def _restore_customer_identity_store(self):
         if self.old_customer_identity_store is None:
@@ -362,6 +380,23 @@ class TestAgentTaskAPI(TestCase):
                 "limit": 25,
             },
         )
+
+    def test_human_review_schema_readiness_cache_expires(self):
+        request = SimpleNamespace(app=api.app)
+
+        self.assertIs(api._get_agent_task_review_store(request), self.store)
+        self.assertEqual(self.store.review_schema_checks, 1)
+
+        # A fresh result is reused within the short TTL.
+        self.assertIs(api._get_agent_task_review_store(request), self.store)
+        self.assertEqual(self.store.review_schema_checks, 1)
+
+        # Expired readiness must be checked again instead of cached forever.
+        api.app.state.agent_task_review_boundary_verified_at = (
+            time.monotonic() - api._AGENT_TASK_REVIEW_SCHEMA_TTL_SECONDS - 1
+        )
+        self.assertIs(api._get_agent_task_review_store(request), self.store)
+        self.assertEqual(self.store.review_schema_checks, 2)
 
     def test_human_review_history_is_session_tenant_scoped(self):
         response = self.client.get(
