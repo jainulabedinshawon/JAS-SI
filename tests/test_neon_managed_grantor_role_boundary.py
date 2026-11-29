@@ -122,6 +122,18 @@ def main() -> None:
     # Exercise the actual SECURITY DEFINER trigger with distinct database
     # principals. The fixture table keeps this regression isolated from task
     # data while invoking the exact trigger function installed by migration.
+    with psycopg.connect(dsn) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """SELECT EXISTS (
+                       SELECT 1 FROM pg_catalog.pg_trigger
+                        WHERE tgrelid='public.jas_si_agent_tasks'::regclass
+                          AND tgname='jas_si_agent_task_db_principal_guard'
+                          AND NOT tgisinternal
+                   )"""
+            )
+            require(cur.fetchone()[0] is True, "Principal-binding trigger is not attached to the task table")
+
     fixture = "jas_si_agent_db_principal_binding_test"
     instance_pairs = (
         ("jas_si_agent_worker_login_bind_a", "jas_si_agent_worker"),
@@ -328,8 +340,9 @@ def main() -> None:
 
     print(
         "PASS: Neon-like cloud_admin -> neondb_owner -> Worker/Verifier "
-        "grantor graph; migration executed as neondb_owner; both logins "
-        "verified NOINHERIT / SET-only / non-admin."
+        "grantor graph; migration executed as neondb_owner; base logins "
+        "verified NOINHERIT / SET-only / non-admin; cross-login lease and "
+        "verifier claim fencing plus legacy fail-closed behavior passed."
     )
 
 
