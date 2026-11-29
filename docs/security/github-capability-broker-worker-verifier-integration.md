@@ -1,10 +1,10 @@
 # GitHub Capability Broker — Worker and Verifier Integration
 
-**Main integration:** MERGED in PR #164 at 9fadc5a03058a49f9985c2374a97e3dbb8005326.  
-**Code / exact-head CI:** IMPLEMENTED + TESTED (PR 8/8 checks; 1,198 Python 3.10 unit tests and 1,198 Security Verification tests).  
-**Post-merge Main CI:** 7/7 required checks successful.  
-**Vercel Production deployment:** READY on the merge commit.  
-**Staging runtime:** NOT DEPLOYED / NOT VERIFIED.  
+**Main integration:** MERGED in PR #164 at 9fadc5a03058a49f9985c2374a97e3dbb8005326.
+**Code / exact-head CI:** IMPLEMENTED + TESTED (PR 8/8 checks; 1,198 Python 3.10 unit tests and 1,198 Security Verification tests).
+**Current Main:** a0dd68dcaebaee5fdef681fa8ed7b2fb1c476f78; current Main push workflows 4/4 successful.
+**Vercel Production deployment:** READY on the exact current Main commit.
+**Staging runtime:** NOT DEPLOYED / NOT VERIFIED.
 **Production runtime:** NOT DEPLOYED / NOT VERIFIED.
 
 ## Security boundary
@@ -40,18 +40,20 @@ Broker host:
 
 ## Current live infrastructure evidence (2026-11-29)
 
-Read-only checks of Neon project odd-violet-93299575 found:
+Read-only checks after Main commit a0dd68dcaebaee5fdef681fa8ed7b2fb1c476f78 found:
 
-- Staging branch br-wandering-bonus-b32u1xg2: 19 application tables; Agent task, evidence, and review-event tables exist with zero rows.
-- Staging has dedicated Broker, Worker, and Verifier LOGIN roles. Each is NOINHERIT and non-privileged; each has SET-only membership in its corresponding NOLOGIN capability role (ADMIN=false, INHERIT=false, SET=true).
-- Staging task table has the database-principal guard trigger.
-- Production branch br-silent-moon-b3mwkv8u: 11 application tables; no Agent task/evidence/review tables and no Agent Broker/Worker/Verifier roles.
-- No application migration ledger table was found in either branch. Catalog state is direct object evidence, not proof of a complete ordered migration history.
-- Project network settings currently have an empty IP allowlist, protected-branches-only=false, and block-public-connections=false. Both Staging and Production branch records report protected=false; both read-write endpoints report passwordless_access=true and are idle/suspended. Treat these as outstanding infrastructure hardening items, not as permission to change shared access controls during this code integration.
+- **Neon Staging** branch br-wandering-bonus-b32u1xg2 is Ready. Agent task, evidence, and review-event tables exist; GitHub installation, repository-binding, installation-claim, and webhook-inbox tables also exist. Current row counts are zero for tasks, evidence, review events, installations, repository bindings, installation claims, and webhook inbox.
+- Dedicated Broker, Worker, and Verifier LOGIN roles exist. All three are NOINHERIT, non-superuser, and non-BYPASSRLS. Each LOGIN has SET-only membership in its corresponding NOLOGIN capability role (ADMIN=false, INHERIT=false, SET=true). The Broker LOGIN now exists; earlier audit statements that it was absent are superseded.
+- The Broker's certificate identity registry is server-side configuration, not a database table. `JAS_SI_GITHUB_CAPABILITY_WORKLOAD_IDENTITIES` maps unique SHA-256 leaf-certificate fingerprints to unique Worker/Verifier principal IDs. This current Vercel project environment inventory (decrypt=false) has no Broker/Agent capability runtime variables; Vercel is not being used as the Broker host.
+- **Neon Production** branch br-silent-moon-b3mwkv8u has no Agent task/evidence/review tables and no `jas_si_agent_*` roles.
+- No application migration ledger table was found in either branch. Catalog state proves present objects and grants, not the full ordered migration history.
+- Neon project settings have an empty IP allowlist, protected-branches-only=false, and block-public-connections=false. Staging and Production branch records both report protected=false. These are outstanding infrastructure hardening items; no shared access settings were changed.
+- **GitHub:** Main ruleset 25719709 is active for refs/heads/main. It requires PR-based changes, thread resolution, linear history, and seven named status contexts; approving review count is zero under the approved solo-maintainer policy. Current Main SHA has four push-triggered workflows completed successfully; this is not a claim that all seven required contexts ran on the merge commit.
+- **Vercel:** Production deployment dpl_HHaLzJawp4y47RRrJk5XUWi5y3yU is READY on exact Main SHA a0dd68dcaebaee5fdef681fa8ed7b2fb1c476f78. The latest 30-minute runtime-log query returned no records; this is not a health probe. Direct /health and /ready probes were not accessible through the current verification path. API health and Agent Runtime readiness remain NOT VERIFIED.
+- **Render:** Workspace service inventory is empty. No Broker, Worker, or Verifier process is deployed; no paid compute was created.
+- **Cloudflare:** Account inventory has zero Worker scripts and zero Hyperdrive configurations. No Cloudflare Worker/Hyperdrive Broker runtime is deployed. Workers VPC outbound connectivity does not itself provide the inbound mTLS listener required by the current ASGI TLS-extension trust contract.
 
-Vercel Production currently deploys Main commit 9fadc5a03058a49f9985c2374a97e3dbb8005326; deployment dpl_m4N8EgXfdNAzt9GeRnnuYTkd1NHC is READY and has the jas-si.vercel.app alias. The non-decrypted environment inventory showed the customer and webhook DSNs are Preview-only on a separate historical branch; no Broker TLS client/server configuration was identified. No secrets were decrypted or changed. Direct application HTTP health probes were not available through the verification path, so API health and Agent Runtime readiness remain NOT VERIFIED.
-
-Render currently has no services. No Broker, Worker, or Verifier process is deployed. No paid compute was created.
+No secrets were decrypted, and no shared database writes/migrations, role/grant changes, credential changes, Vercel environment changes, deployment triggers, Render services, paid compute, or customer actions were performed.
 
 ## Deployment and activation gates
 
