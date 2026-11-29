@@ -1,6 +1,9 @@
 name: JAS-SI Capability TLS Transport Verification
 
 on:
+  push:
+    branches:
+      - "ci/verify-capability-tls-transport"
   pull_request:
     paths:
       - ".github/workflows/capability-tls-transport.yml"
