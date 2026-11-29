@@ -704,7 +704,7 @@ jobs:
                   "Worker and Verifier direct resolver access denied"
               )
 
-# Exercise the customer-review routine through the runtime role.
+              # Exercise the customer-review routine through the runtime role.
               # The caller receives no direct task or audit-table privileges.
               from uuid import uuid4
               review_tenant_id, review_key_id, review_reviewer_id = uuid4(), uuid4(), uuid4()
