@@ -8,6 +8,8 @@ This is a **database-login identity**, not cryptographic process identity. Each 
 
 This runbook is an operator procedure only. It does not create roles, set credentials, change Render, or apply a migration.
 
+The `20261214_agent_login_set_role_boundary.sql` migration validates existing login attributes and capability-membership options; it does not mutate role attributes. Provision each LOGIN with `NOINHERIT` as a database administrator before applying the migration. This is intentional: the managed `neondb_owner` migration principal does not have `CREATEROLE` authority to run `ALTER ROLE` on these logins. A misconfigured LOGIN fails the migration closed and must be corrected through the approved provisioning procedure.
+
 ## Naming constraints
 
 - Worker: `jas_si_agent_worker_login_<instance>`

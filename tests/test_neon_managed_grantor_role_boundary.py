@@ -32,8 +32,9 @@ def main() -> None:
     )
 
     # The disposable migration replay DB is bootstrapped by its superuser.
-    # Rebuild the relevant membership graph from scratch so the test is
-    # deterministic and models the live Neon grantor/options topology.
+    # Login attributes are provisioned by the administrator; the migration
+    # runs as neondb_owner, which intentionally cannot ALTER ROLE.
+    # Rebuild the membership graph to model Neon grantor/options topology.
     with psycopg.connect(dsn, autocommit=True) as conn:
         with conn.cursor() as cur:
             for login, capability in pairs:
@@ -45,7 +46,7 @@ def main() -> None:
                 login_exists, capability_exists = cur.fetchone()
                 require(login_exists, f"Required login role missing: {login}")
                 require(capability_exists, f"Required capability role missing: {capability}")
-                cur.execute(f'ALTER ROLE "{login}" INHERIT')
+                cur.execute(f'ALTER ROLE "{login}" NOINHERIT')
                 # Reset the cloud_admin -> neondb_owner ADMIN grant, but leave
                 # neondb_owner's own SET-only capability membership intact.
                 cur.execute(f'REVOKE "{login}" FROM neondb_owner')
@@ -77,7 +78,8 @@ def main() -> None:
             cur.execute("RESET SESSION AUTHORIZATION")
 
             # Run the actual migration under the same database principal that
-            # owns the direct grants, not under the CI bootstrap superuser.
+            # owns the direct grants. It can repair its membership options but
+            # intentionally has no CREATEROLE authority to ALTER LOGIN roles.
             cur.execute("SET SESSION AUTHORIZATION neondb_owner")
             cur.execute(migration, prepare=False)
             cur.execute("RESET SESSION AUTHORIZATION")

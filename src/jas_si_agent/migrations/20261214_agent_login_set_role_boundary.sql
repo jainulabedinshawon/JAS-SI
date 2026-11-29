@@ -1,6 +1,7 @@
--- Enforce the documented NOINHERIT / explicit SET ROLE boundary for
--- already-provisioned Worker and Verifier logins. This migration does not
--- create logins, assign passwords, or grant a missing capability membership.
+-- Validate the documented NOINHERIT / explicit SET ROLE boundary for
+-- already-provisioned Worker and Verifier logins. Login attributes are set by
+-- the database administrator during provisioning; this migration deliberately
+-- does not ALTER ROLE, create logins, assign passwords, or add memberships.
 DO $block$
 DECLARE
     v_login text;
@@ -12,12 +13,6 @@ BEGIN
             ('jas_si_agent_verifier_login','jas_si_agent_verifier')
         ) AS configured(login_name, capability_name)
     LOOP
-        IF EXISTS (
-            SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=v_login
-        ) THEN
-            EXECUTE pg_catalog.format('ALTER ROLE %I NOINHERIT',v_login);
-        END IF;
-
         IF EXISTS (
             SELECT 1
               FROM pg_catalog.pg_roles member_role
