@@ -1579,17 +1579,29 @@ def _get_agent_task_store(request: Request) -> PostgresAgentTaskStore:
         ) from None
 
 
+_AGENT_TASK_REVIEW_SCHEMA_TTL_SECONDS = 30.0
+
+
 def _get_agent_task_review_store(request: Request) -> PostgresAgentTaskStore:
-    """Return task storage only after the customer-review DB boundary is verified."""
+    """Return task storage only while its customer-review DB boundary is fresh."""
     store = _get_agent_task_store(request)
-    if getattr(request.app.state, "agent_task_review_boundary_store", None) is store:
+    cached_store = getattr(request.app.state, "agent_task_review_boundary_store", None)
+    verified_at = getattr(request.app.state, "agent_task_review_boundary_verified_at", None)
+    if (
+        cached_store is store
+        and isinstance(verified_at, (int, float))
+        and time.monotonic() - verified_at < _AGENT_TASK_REVIEW_SCHEMA_TTL_SECONDS
+    ):
         return store
     try:
         if store.verify_review_schema() is not True:
             raise RuntimeError("Human review database boundary is not installed")
         request.app.state.agent_task_review_boundary_store = store
+        request.app.state.agent_task_review_boundary_verified_at = time.monotonic()
         return store
     except Exception:
+        request.app.state.agent_task_review_boundary_store = None
+        request.app.state.agent_task_review_boundary_verified_at = None
         raise HTTPException(
             status_code=503,
             detail="Human review service is not securely configured",
