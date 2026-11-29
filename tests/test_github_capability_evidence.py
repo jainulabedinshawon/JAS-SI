@@ -69,6 +69,19 @@ class BrokerEvidenceAdapterTests(unittest.TestCase):
         self.assertEqual(self.client.calls[0][1]["lease_fence"], 9)
         self.assertNotIn("access_token", result)
 
+    def test_worker_rejects_broker_file_digest_mismatch(self):
+        self.client.read_file = lambda **kwargs: {
+            "repository": "owner/private",
+            "commit_sha": "a" * 40,
+            "path": kwargs["path"],
+            "blob_sha": "0" * 40,
+            "sha256": hashlib.sha256(b"tampered").hexdigest(),
+            "content": b"tampered",
+        }
+        handler = build_broker_github_repository_read_handler(self.client)
+        with self.assertRaisesRegex(ValueError, "independent digest verification"):
+            handler.execute(self.lease, Event())
+
     def test_verifier_collector_requires_persisted_claim_and_uses_fresh_reads(self):
         collector = BrokerGitHubEvidenceCollector(
             collector_id="staging-verifier",
