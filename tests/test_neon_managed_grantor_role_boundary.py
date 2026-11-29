@@ -47,6 +47,12 @@ def main() -> None:
                 require(login_exists, f"Required login role missing: {login}")
                 require(capability_exists, f"Required capability role missing: {capability}")
                 cur.execute(f'ALTER ROLE "{login}" NOINHERIT')
+                # Remove the pre-existing direct cloud_admin membership grant
+                # from the clean migration chain before constructing the
+                # intended cloud_admin -> neondb_owner -> login grant path.
+                cur.execute(
+                    f'REVOKE "{capability}" FROM "{login}" GRANTED BY cloud_admin'
+                )
                 # Reset the cloud_admin -> neondb_owner ADMIN grant, but leave
                 # neondb_owner's own SET-only capability membership intact.
                 cur.execute(f'REVOKE "{login}" FROM neondb_owner')
