@@ -18,6 +18,8 @@ from jas_si_agent.agent_task_host_preflight import (
 )
 from jas_si_agent.agent_task_worker import AgentTaskWorker
 from jas_si_agent.agent_task_worker_runtime import build_github_repository_worker
+from jas_si_agent.github_capability_client import GitHubCapabilityBrokerClient
+from jas_si_agent.github_capability_evidence import build_broker_github_repository_worker
 
 _LOG = logging.getLogger("jas_si_agent.worker")
 
@@ -109,13 +111,29 @@ def main() -> None:
         raise SystemExit(
             "GitHub App signing configuration is restricted to the isolated reconciler"
         )
-    credential_provider = _PublicRepositoryOnlyProvider()
-
-    worker = build_github_repository_worker(
-        worker_dsn=dsn,
-        worker_id=worker_id,
-        credential_provider=credential_provider,
-    )
+    # Broker mode is an explicit opt-in. The default remains public-only;
+    # private reads require a pinned mTLS identity at the isolated Broker.
+    broker_enabled = os.environ.get("JAS_SI_GITHUB_CAPABILITY_BROKER_ENABLED", "").strip().lower()
+    broker_client = None
+    if broker_enabled == "true":
+        try:
+            broker_client = GitHubCapabilityBrokerClient.from_env()
+            worker = build_broker_github_repository_worker(
+                worker_dsn=dsn,
+                worker_id=worker_id,
+                broker_client=broker_client,
+            )
+        except (TypeError, ValueError):
+            raise SystemExit("Worker GitHub capability Broker mTLS configuration is invalid") from None
+    elif broker_enabled in ("", "false"):
+        credential_provider = _PublicRepositoryOnlyProvider()
+        worker = build_github_repository_worker(
+            worker_dsn=dsn,
+            worker_id=worker_id,
+            credential_provider=credential_provider,
+        )
+    else:
+        raise SystemExit("JAS_SI_GITHUB_CAPABILITY_BROKER_ENABLED must be true or false")
     stop_event = threading.Event()
 
     def request_stop(_signum, _frame) -> None:
@@ -136,6 +154,8 @@ def main() -> None:
         )
     finally:
         health_server.close()
+        if broker_client is not None:
+            broker_client.close()
     _LOG.info("JAS-SI read-only worker stopped")
 
 
