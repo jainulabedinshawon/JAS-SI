@@ -2,7 +2,7 @@
 
 ## Status
 
-- Status: CI-tested candidate; security review changes required. Code commit `923e85d8be9361f272d5e36db5dd77ca7fcd46b6` has 12/13 exact-head workflows passed; Live Console Validation is still queued. Agent Task Review Validation, PostgreSQL 16 migration replay, PostgreSQL adapter integration, and all other completed workflows passed.
+- Status: CI-tested candidate; security review changes required. Earlier exact-head CI passed migration replay, PostgreSQL audit integration, runtime-boundary validation, API tests, and the other workflows at the then-current implementation head. Review-driven test and documentation commits have since advanced the branch; fresh exact-head CI is required before relying on those results for the current candidate.
 - Staging integration: NOT VERIFIED for migrations `20261202` and `20261203`.
 - Production verification: NOT PERFORMED.
 
