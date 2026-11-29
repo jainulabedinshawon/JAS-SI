@@ -57,7 +57,7 @@ def _file_evidence(client, *, task_id, repository, commit_sha, paths, role, leas
         if not isinstance(content, bytes):
             raise ValueError("Broker client returned invalid file content")
         expected_blob_sha = hashlib.sha1(
-            b"blob " + str(len(content)).encode("ascii") + b"\\0" + content
+            b"blob " + str(len(content)).encode("ascii") + b"\0" + content
         ).hexdigest()
         expected_sha256 = hashlib.sha256(content).hexdigest()
         if item.get("blob_sha") != expected_blob_sha or item.get("sha256") != expected_sha256:
