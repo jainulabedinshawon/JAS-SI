@@ -67,6 +67,7 @@ class PostgresAgentTaskStore:
         with psycopg.connect(self._dsn) as connection, connection.cursor() as cursor:
             cursor.execute(
                 """SELECT
+                     session_user = 'jas_si_runtime',
                      pg_catalog.to_regclass('public.jas_si_agent_tasks') IS NOT NULL,
                      pg_catalog.to_regprocedure('public.jas_si_agent_task_create(uuid,uuid,bytea,text,bytea,text,jsonb,integer)') IS NOT NULL,
                      pg_catalog.to_regprocedure('public.jas_si_agent_task_get(uuid,bytea,uuid)') IS NOT NULL,
@@ -87,28 +88,28 @@ class PostgresAgentTaskStore:
                        'EXECUTE'
                      ),
                      NOT pg_catalog.has_table_privilege(
-                       current_user,'public.jas_si_agent_tasks','SELECT'
+                       session_user,'public.jas_si_agent_tasks','SELECT'
                      ),
                      NOT pg_catalog.has_table_privilege(
-                       current_user,'public.jas_si_agent_tasks','INSERT'
+                       session_user,'public.jas_si_agent_tasks','INSERT'
                      ),
                      NOT pg_catalog.has_table_privilege(
-                       current_user,'public.jas_si_agent_tasks','UPDATE'
+                       session_user,'public.jas_si_agent_tasks','UPDATE'
                      ),
                      NOT pg_catalog.has_table_privilege(
-                       current_user,'public.jas_si_agent_tasks','DELETE'
+                       session_user,'public.jas_si_agent_tasks','DELETE'
                      ),
                      NOT pg_catalog.has_table_privilege(
-                       current_user,'public.jas_si_agent_tasks','TRUNCATE'
+                       session_user,'public.jas_si_agent_tasks','TRUNCATE'
                      ),
                      NOT pg_catalog.has_any_column_privilege(
-                       current_user,'public.jas_si_agent_tasks','SELECT'
+                       session_user,'public.jas_si_agent_tasks','SELECT'
                      ),
                      NOT pg_catalog.has_any_column_privilege(
-                       current_user,'public.jas_si_agent_tasks','INSERT'
+                       session_user,'public.jas_si_agent_tasks','INSERT'
                      ),
                      NOT pg_catalog.has_any_column_privilege(
-                       current_user,'public.jas_si_agent_tasks','UPDATE'
+                       session_user,'public.jas_si_agent_tasks','UPDATE'
                      )
                 """
             )
@@ -301,6 +302,7 @@ class PostgresAgentTaskStore:
         with psycopg.connect(self._dsn) as connection, connection.cursor() as cursor:
             cursor.execute(
                 """SELECT
+                     session_user = 'jas_si_runtime',
                      pg_catalog.to_regclass('public.jas_si_agent_task_review_events') IS NOT NULL,
                      pg_catalog.to_regprocedure(
                        'public.jas_si_agent_task_human_review_decide(uuid,uuid,uuid,text,text,text)'
@@ -380,6 +382,50 @@ class PostgresAgentTaskStore:
                      ),
                      NOT pg_catalog.has_any_column_privilege(
                        session_user,'public.jas_si_agent_task_review_events','REFERENCES'
+                     ),
+                     NOT EXISTS (
+                       SELECT 1
+                         FROM (VALUES
+                           ('jas_si_runtime'),('jas_si_provisioner'),
+                           ('jas_si_agent_worker'),('jas_si_agent_verifier')
+                         ) principals(role_name)
+                         CROSS JOIN (VALUES
+                           ('SELECT'),('INSERT'),('UPDATE'),('DELETE'),
+                           ('TRUNCATE'),('REFERENCES'),('TRIGGER')
+                         ) privileges(privilege_name)
+                        WHERE pg_catalog.has_table_privilege(
+                          principals.role_name,
+                          'public.jas_si_agent_task_review_events',
+                          privileges.privilege_name
+                        )
+                     ),
+                     NOT pg_catalog.has_any_column_privilege(
+                       'jas_si_agent_worker','public.jas_si_agent_task_review_events','SELECT'
+                     ),
+                     NOT pg_catalog.has_any_column_privilege(
+                       'jas_si_agent_worker','public.jas_si_agent_task_review_events','INSERT'
+                     ),
+                     NOT pg_catalog.has_any_column_privilege(
+                       'jas_si_agent_worker','public.jas_si_agent_task_review_events','UPDATE'
+                     ),
+                     NOT pg_catalog.has_any_column_privilege(
+                       'jas_si_agent_verifier','public.jas_si_agent_task_review_events','SELECT'
+                     ),
+                     NOT pg_catalog.has_any_column_privilege(
+                       'jas_si_agent_verifier','public.jas_si_agent_task_review_events','INSERT'
+                     ),
+                     NOT pg_catalog.has_any_column_privilege(
+                       'jas_si_agent_verifier','public.jas_si_agent_task_review_events','UPDATE'
+                     ),
+                     NOT pg_catalog.has_function_privilege(
+                       'jas_si_agent_worker',
+                       'public.jas_si_agent_task_human_review_decide(uuid,uuid,uuid,text,text,text)',
+                       'EXECUTE'
+                     ),
+                     NOT pg_catalog.has_function_privilege(
+                       'jas_si_agent_verifier',
+                       'public.jas_si_agent_task_human_review_decide(uuid,uuid,uuid,text,text,text)',
+                       'EXECUTE'
                      ),
                      NOT EXISTS (
                        SELECT 1
