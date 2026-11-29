@@ -102,9 +102,13 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                         f'CREATE ROLE "{owner_role}" NOLOGIN NOSUPERUSER NOCREATEDB '
                         "NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT"
                     )
-            # Mirror Neon grant provenance: the superuser cloud_admin grants
-            # ADMIN membership directly to neondb_owner without becoming a
-            # member of the protected owner roles itself.
+            # Mirror Neon grant provenance: remove any stale fixture membership
+            # first, then have cloud_admin grant ADMIN directly to neondb_owner.
+            # PostgreSQL preserves the original grantor when an existing
+            # membership is re-granted, so cleanup is required for a
+            # deterministic pg_auth_members.grantor assertion.
+            for owner_role in owner_roles:
+                cur.execute(f'REVOKE "{owner_role}" FROM neondb_owner')
             cur.execute("SET SESSION AUTHORIZATION cloud_admin")
             for owner_role in owner_roles:
                 cur.execute(
@@ -136,8 +140,8 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                 "004_audit_event_id_identity.sql",
                 "005_provisioner_tenant_row_lock.sql",
                 "006_api_key_registry_role_grants.sql",
-                "007_customer_api_key_self_service.sql",
                 "20261110_customer_identity.sql",
+                "007_customer_api_key_self_service.sql",
                 "20261112_customer_identity_routines.sql",
                 "20261113_customer_api_key_routines.sql",
                 "20261110_customer_rate_limits.sql",
