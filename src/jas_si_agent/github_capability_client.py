@@ -208,6 +208,8 @@ class GitHubCapabilityBrokerClient:
             or not isinstance(commit_sha, str) or not _SHA_RE.fullmatch(commit_sha)
             or not isinstance(path, str) or not path.strip()
             or path.startswith("/") or "\\" in path
+            or "\x00" in path
+            or any(ord(char) < 0x20 or ord(char) == 0x7F for char in path)
             or any(part in ("", ".", "..") for part in path.split("/"))
         ):
             raise ValueError("Repository, immutable commit SHA, and safe file path are required")
