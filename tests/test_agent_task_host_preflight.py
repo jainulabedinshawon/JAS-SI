@@ -40,7 +40,7 @@ class AgentTaskHostPreflightTests(unittest.TestCase):
     @staticmethod
     def valid_row(login, role, routine_count):
         return (
-            login, role, False, False, False,
+            login, role, False, False, False, False,
             *([True] * routine_count),
             *([False] * 22),
         )
@@ -172,6 +172,20 @@ class AgentTaskHostPreflightTests(unittest.TestCase):
                 required_functions=WORKER_FUNCTIONS,
             )
 
+    def test_rejects_unexpected_role_membership(self):
+        row = list(self.valid_row(
+            "jas_si_agent_worker_login", "jas_si_agent_worker", 5
+        ))
+        row[5] = True
+        self.cursor.fetchone.return_value = tuple(row)
+        with self.assertRaises(AgentHostPreflightError):
+            verify_agent_host_database_access(
+                "postgresql://not-logged",
+                capability_role="jas_si_agent_worker",
+                expected_login="jas_si_agent_worker_login",
+                required_functions=WORKER_FUNCTIONS,
+            )
+
     def test_rejects_membership_in_privileged_owner_or_reconciler_roles(self):
         row = list(self.valid_row(
             "jas_si_agent_worker_login", "jas_si_agent_worker", 5
@@ -190,7 +204,7 @@ class AgentTaskHostPreflightTests(unittest.TestCase):
         row = list(self.valid_row(
             "jas_si_agent_verifier_login", "jas_si_agent_verifier", 4
         ))
-        row[5 + 4 + 1] = True
+        row[6 + 4 + 1] = True
         self.cursor.fetchone.return_value = tuple(row)
         with self.assertRaises(AgentHostPreflightError):
             verify_agent_host_database_access(
@@ -204,7 +218,7 @@ class AgentTaskHostPreflightTests(unittest.TestCase):
         row = list(self.valid_row(
             "jas_si_agent_verifier_login", "jas_si_agent_verifier", 4
         ))
-        row[5 + 4 + 11 + 9] = True
+        row[6 + 4 + 11 + 9] = True
         self.cursor.fetchone.return_value = tuple(row)
         with self.assertRaises(AgentHostPreflightError):
             verify_agent_host_database_access(
@@ -220,7 +234,7 @@ class AgentTaskHostPreflightTests(unittest.TestCase):
         ))
         # Routine grant columns follow the five login/role safety fields:
         # claim=5, inconclusive=6, release=7, finalize=8.
-        row[6] = False
+        row[7] = False
         self.cursor.fetchone.return_value = tuple(row)
         with self.assertRaises(AgentHostPreflightError):
             verify_agent_host_database_access(
@@ -246,7 +260,7 @@ class AgentTaskHostPreflightTests(unittest.TestCase):
         row = list(self.valid_row(
             "jas_si_agent_worker_login", "jas_si_agent_worker", 5
         ))
-        row[5] = False
+        row[6] = False
         self.cursor.fetchone.return_value = tuple(row)
         with self.assertRaises(AgentHostPreflightError):
             verify_agent_host_database_access(
@@ -260,7 +274,7 @@ class AgentTaskHostPreflightTests(unittest.TestCase):
         row = list(self.valid_row(
             "jas_si_agent_worker_login", "jas_si_agent_worker", 5
         ))
-        row[5 + 5 + 1] = True
+        row[6 + 5 + 1] = True
         self.cursor.fetchone.return_value = tuple(row)
         with self.assertRaises(AgentHostPreflightError):
             verify_agent_host_database_access(
@@ -274,7 +288,7 @@ class AgentTaskHostPreflightTests(unittest.TestCase):
         row = list(self.valid_row(
             "jas_si_agent_worker_login", "jas_si_agent_worker", 5
         ))
-        row[5 + 5 + 4] = True
+        row[6 + 5 + 4] = True
         self.cursor.fetchone.return_value = tuple(row)
         with self.assertRaises(AgentHostPreflightError):
             verify_agent_host_database_access(
@@ -288,7 +302,7 @@ class AgentTaskHostPreflightTests(unittest.TestCase):
         row = list(self.valid_row(
             "jas_si_agent_worker_login", "jas_si_agent_worker", 5
         ))
-        row[5 + 5 + 7] = True
+        row[6 + 5 + 7] = True
         self.cursor.fetchone.return_value = tuple(row)
         with self.assertRaises(AgentHostPreflightError):
             verify_agent_host_database_access(
