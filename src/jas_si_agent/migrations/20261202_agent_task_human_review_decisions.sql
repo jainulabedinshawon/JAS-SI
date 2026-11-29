@@ -265,7 +265,7 @@ BEGIN
            OR v_existing.decision<>p_decision
            OR v_existing.reason_code<>p_reason_code THEN
             RAISE EXCEPTION 'Review idempotency key conflicts with a different decision'
-                USING ERRCODE='22023';
+                USING ERRCODE='J0001';
         END IF;
         RETURN QUERY SELECT v_existing.decision_event_id,
                              v_existing.resulting_status::text,
@@ -276,7 +276,7 @@ BEGIN
 
     IF v_status<>'human_review_required' THEN
         RAISE EXCEPTION 'Task is not awaiting human review'
-            USING ERRCODE='55000';
+            USING ERRCODE='J0001';
     END IF;
 
     v_next_status := 'human_review_required';
