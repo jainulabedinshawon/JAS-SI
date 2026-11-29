@@ -82,9 +82,9 @@ class TestCustomerApiKeyRls(unittest.TestCase):
             raise AssertionError("Customer API-key DSN did not assume the dedicated RLS role")
         if PostgresApiKeyRegistry(DATABASE_URL, cls.pepper).verify_customer_runtime_role():
             raise AssertionError("Administrative test DSN unexpectedly passed the customer role guard")
-        if cls.registry.verify_customer_audit_isolation():
+        if not cls.registry.verify_customer_audit_isolation():
             raise AssertionError(
-                "Expected the current migration's direct audit grants to be detected until the hardened migration replaces them"
+                "Hardened migration must isolate customer audit writes behind the database-owned writer"
             )
 
     @classmethod
