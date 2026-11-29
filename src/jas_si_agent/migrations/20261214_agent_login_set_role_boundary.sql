@@ -26,9 +26,9 @@ BEGIN
             -- GRANT does not reliably rewrite existing membership options.
             -- Revoke and recreate this single expected capability membership
             -- inside the migration transaction to guarantee SET-only semantics.
-            EXECUTE pg_catalog.format('REVOKE %I FROM %I',v_capability,v_login);
+            EXECUTE pg_catalog.format('REVOKE %I FROM %I GRANTED BY neondb_owner',v_capability,v_login);
             EXECUTE pg_catalog.format(
-                'GRANT %I TO %I WITH ADMIN FALSE, INHERIT FALSE, SET TRUE',
+                'GRANT %I TO %I WITH ADMIN FALSE, INHERIT FALSE, SET TRUE GRANTED BY neondb_owner',
                 v_capability,v_login
             );
         END IF;
