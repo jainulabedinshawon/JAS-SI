@@ -141,6 +141,7 @@ jobs:
               "20261216_agent_task_owner_tenant_select_scope.sql",
               "20261202_agent_task_human_review_decisions.sql",
               "20261203_agent_task_human_review_queue.sql",
+              "20261204_agent_task_review_tenant_pair_fk.sql",
           )
           missing_agent_runtime_migrations = [
               name for name in required_agent_runtime_migrations
@@ -918,6 +919,27 @@ jobs:
               else:
                   raise SystemExit("Conflicting review idempotency replay was accepted")
               cur.execute("RELEASE SAVEPOINT review_conflicting_replay")
+
+              # The event row must never bind a valid task ID to another tenant.
+              cur.execute("SET ROLE jas_si_agent_review_audit_owner")
+              cur.execute("SAVEPOINT review_task_tenant_pair_guard")
+              try:
+                  cur.execute(
+                      """INSERT INTO public.jas_si_agent_task_review_events(
+                           task_id,tenant_id,reviewer_account_id,idempotency_key,
+                           decision,reason_code,previous_status,resulting_status
+                         ) VALUES (%s,%s,%s,%s,'close_unverified','OWNER_CONFIRMED',
+                                   'human_review_required','closed_unverified')""",
+                      (review_task_id,uuid4(),review_reviewer_id,"review-wrong-tenant-pair"),
+                  )
+              except psycopg.Error as exc:
+                  if exc.sqlstate != "23503":
+                      raise
+                  cur.execute("ROLLBACK TO SAVEPOINT review_task_tenant_pair_guard")
+              else:
+                  raise SystemExit("Human review event accepted a task/tenant mismatch")
+              cur.execute("RELEASE SAVEPOINT review_task_tenant_pair_guard")
+              cur.execute("RESET ROLE")
 
               # Cross-tenant task IDs must resolve to no record, not disclose state.
               cur.execute(
