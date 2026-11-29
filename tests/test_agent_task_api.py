@@ -439,6 +439,27 @@ class TestAgentTaskAPI(TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertEqual(self.store.review_decisions, [])
 
+    def test_human_review_rejects_caller_supplied_tenant_or_reviewer_identity(self):
+        response = self.client.post(
+            "/v1/customer/agent/tasks/00000000-0000-0000-0000-000000000080/review",
+            cookies={
+                "jassi_customer_session": "valid-customer-session",
+                "jassi_customer_csrf": "csrf-token",
+            },
+            headers={
+                "X-JAS-SI-CSRF": "csrf-token",
+                "Idempotency-Key": "review-identity-injection-001",
+            },
+            json={
+                "decision": "close_unverified",
+                "reason_code": "OWNER_CONFIRMED",
+                "tenant_id": "00000000-0000-0000-0000-000000000099",
+                "reviewer_account_id": "00000000-0000-0000-0000-000000000098",
+            },
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(self.store.review_decisions, [])
+
     def test_human_review_uses_server_derived_identity_and_never_asserts_success(self):
         response = self.client.post(
             "/v1/customer/agent/tasks/00000000-0000-0000-0000-000000000080/review",
