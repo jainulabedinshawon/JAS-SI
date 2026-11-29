@@ -134,10 +134,13 @@ jobs:
               "20261201_github_installation_binding.sql",
               "20261130a_general_runtime_default_acl_boundary.sql",
               "20261201_agent_task_verifier_inconclusive_lifecycle.sql",
-              "20261202_agent_task_human_review_decisions.sql",
-              "20261203_agent_task_human_review_queue.sql",
+              # Historical-order regression: the GitHub capability migrations may
+              # already exist when Human Review is introduced. Exercise that
+              # order explicitly rather than only the date-sorted clean chain.
               "20261215_github_task_capability_broker.sql",
               "20261216_agent_task_owner_tenant_select_scope.sql",
+              "20261202_agent_task_human_review_decisions.sql",
+              "20261203_agent_task_human_review_queue.sql",
           )
           missing_agent_runtime_migrations = [
               name for name in required_agent_runtime_migrations
@@ -216,11 +219,73 @@ jobs:
               print("customer identity owner membership fixture:", cur.fetchall())
 
               for replay in (1, 2):
+                  pre_human_review_task_catalog = None
                   for name in migrations:
                       path = migration_dir / name
                       if not path.is_file():
-                          raise SystemExit(f"Missing migration in canonical replay order: {name}")
+                          raise SystemExit(f"Missing migration in historical replay order: {name}")
+                      if name == "20261202_agent_task_human_review_decisions.sql":
+                          # Snapshot the task constraint catalog only after the
+                          # 20261215/16 migrations have been applied. Human Review
+                          # may replace exactly two named constraints, and no others.
+                          cur.execute("""
+                              SELECT conname, pg_catalog.pg_get_constraintdef(oid, true),
+                                     convalidated, condeferrable, condeferred
+                                FROM pg_catalog.pg_constraint
+                               WHERE conrelid='public.jas_si_agent_tasks'::regclass
+                               ORDER BY conname
+                          """)
+                          pre_human_review_task_catalog = {
+                              row[0]: row[1:] for row in cur.fetchall()
+                          }
+                          required_constraints = {
+                              "jas_si_agent_task_status_check",
+                              "jas_si_agent_task_completion_consistency",
+                          }
+                          if not required_constraints.issubset(pre_human_review_task_catalog):
+                              raise SystemExit(
+                                  "Historical-order fixture is missing pre-existing task constraints"
+                              )
                       cur.execute(path.read_text(encoding="utf-8"))
+                      if name == "20261203_agent_task_human_review_queue.sql":
+                          if pre_human_review_task_catalog is None:
+                              raise SystemExit("Human Review catalog snapshot was not captured")
+                          cur.execute("""
+                              SELECT conname, pg_catalog.pg_get_constraintdef(oid, true),
+                                     convalidated, condeferrable, condeferred
+                                FROM pg_catalog.pg_constraint
+                               WHERE conrelid='public.jas_si_agent_tasks'::regclass
+                               ORDER BY conname
+                          """)
+                          post_catalog = {row[0]: row[1:] for row in cur.fetchall()}
+                          replaced = {
+                              "jas_si_agent_task_status_check",
+                              "jas_si_agent_task_completion_consistency",
+                          }
+                          for constraint_name, before in pre_human_review_task_catalog.items():
+                              if constraint_name not in replaced and post_catalog.get(constraint_name) != before:
+                                  raise SystemExit(
+                                      "Human Review migration unexpectedly changed task constraint "
+                                      + constraint_name
+                                  )
+                          status_definition = post_catalog["jas_si_agent_task_status_check"][0]
+                          completion_definition = post_catalog[
+                              "jas_si_agent_task_completion_consistency"
+                          ][0]
+                          if (
+                              "human_review_required" not in status_definition
+                              or "closed_unverified" not in status_definition
+                              or "closed_unverified" not in completion_definition
+                              or not post_catalog["jas_si_agent_task_status_check"][1]
+                              or not post_catalog["jas_si_agent_task_completion_consistency"][1]
+                          ):
+                              raise SystemExit(
+                                  "Human Review task constraint catalog is incomplete or unvalidated"
+                              )
+                          print(
+                              "Verified historical 20261215/16 -> 20261202/03 order; "
+                              "task constraint catalog changed only at the two intended constraints"
+                          )
                   print(f"Migration pass {replay}: {len(migrations)} files applied")
                   if replay == 1:
                       # Re-seed column-level ACLs after pass one; pass two must revoke them.
