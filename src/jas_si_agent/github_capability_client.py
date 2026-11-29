@@ -168,14 +168,19 @@ class GitHubCapabilityBrokerClient:
             task_id=task_id, role=role, lease_fence=lease_fence,
             verifier_claim_token=verifier_claim_token,
         )
-        if not isinstance(repository, str) or not repository.strip() or not _SHA_RE.fullmatch(commit_sha or ""):
+        if (
+            not isinstance(repository, str) or not repository.strip()
+            or not isinstance(commit_sha, str) or not _SHA_RE.fullmatch(commit_sha)
+        ):
             raise ValueError("Repository and immutable commit SHA are required")
         result = self._post("commit", {
             **proof, "repository": repository, "commit_sha": commit_sha,
         })
+        observed_repository = result.get("repository")
         tree_sha = result.get("tree_sha")
         if (
-            result.get("repository", "").casefold() != repository.casefold()
+            not isinstance(observed_repository, str)
+            or observed_repository.casefold() != repository.casefold()
             or result.get("commit_sha") != commit_sha
             or not isinstance(tree_sha, str)
             or not _SHA_RE.fullmatch(tree_sha)
@@ -209,8 +214,10 @@ class GitHubCapabilityBrokerClient:
         result = self._post("read", {
             **proof, "repository": repository, "commit_sha": commit_sha, "path": path,
         })
+        observed_repository = result.get("repository")
         if (
-            result.get("repository", "").casefold() != repository.casefold()
+            not isinstance(observed_repository, str)
+            or observed_repository.casefold() != repository.casefold()
             or result.get("commit_sha") != commit_sha
             or result.get("path") != path
         ):
@@ -223,7 +230,13 @@ class GitHubCapabilityBrokerClient:
             content = base64.b64decode(encoded, validate=True)
         except (ValueError, binascii.Error):
             raise GitHubCapabilityClientError("Broker file content encoding is invalid") from None
-        if len(content) > _MAX_CONTENT_BYTES or result.get("content_bytes") != len(content):
+        content_bytes = result.get("content_bytes")
+        if (
+            len(content) > _MAX_CONTENT_BYTES
+            or isinstance(content_bytes, bool)
+            or not isinstance(content_bytes, int)
+            or content_bytes != len(content)
+        ):
             raise GitHubCapabilityClientError("Broker file content length is invalid")
         local_blob_sha = hashlib.sha1(
             b"blob " + str(len(content)).encode("ascii") + b"\0" + content
