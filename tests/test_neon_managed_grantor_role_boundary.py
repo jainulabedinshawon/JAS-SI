@@ -65,12 +65,15 @@ def main() -> None:
                 )
             cur.execute("RESET SESSION AUTHORIZATION")
 
+            # Remove only the upstream cloud_admin grant first; PostgreSQL 16
+            # records role memberships per grantor, so a generic REVOKE by the
+            # bootstrap superuser would leave that row in place.
             # neondb_owner is the direct grantor of the login-to-capability
             # memberships. Rebuild only those rows with deliberately bad
             # INHERIT options; never revoke the upstream capability grants.
             cur.execute("SET SESSION AUTHORIZATION neondb_owner")
             for login, capability in pairs:
-                cur.execute(f'REVOKE "{capability}" FROM "{login}"')
+                cur.execute(f'REVOKE "{capability}" FROM "{login}" GRANTED BY cloud_admin')
                 cur.execute(
                     f'GRANT "{capability}" TO "{login}" '
                     "WITH ADMIN FALSE, INHERIT TRUE, SET TRUE"
