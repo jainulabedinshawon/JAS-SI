@@ -179,46 +179,7 @@ jobs:
                       "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
                   )
               cur.execute("RESET SESSION AUTHORIZATION")
-              cur.execute("""
-                  SELECT
-                    pg_catalog.has_any_column_privilege('jas_si_runtime',
-                      'public.jas_si_agent_task_review_events','SELECT')
-                    OR pg_catalog.has_any_column_privilege('jas_si_runtime',
-                      'public.jas_si_agent_task_review_events','INSERT')
-                    OR pg_catalog.has_any_column_privilege('jas_si_runtime',
-                      'public.jas_si_agent_task_review_events','UPDATE')
-                    OR pg_catalog.has_any_column_privilege('jas_si_runtime',
-                      'public.jas_si_agent_task_review_events','REFERENCES')
-                    OR pg_catalog.has_any_column_privilege('jas_si_provisioner',
-                      'public.jas_si_agent_task_review_events','SELECT')
-                    OR pg_catalog.has_any_column_privilege('jas_si_provisioner',
-                      'public.jas_si_agent_task_review_events','INSERT')
-                    OR pg_catalog.has_any_column_privilege('jas_si_provisioner',
-                      'public.jas_si_agent_task_review_events','UPDATE')
-                    OR pg_catalog.has_any_column_privilege('jas_si_provisioner',
-                      'public.jas_si_agent_task_review_events','REFERENCES')
-                    OR pg_catalog.has_any_column_privilege('jas_si_agent_task_owner',
-                      'public.jas_si_agent_task_review_events','UPDATE')
-                    OR pg_catalog.has_any_column_privilege('jas_si_agent_task_owner',
-                      'public.jas_si_agent_task_review_events','REFERENCES')
-                    OR EXISTS (
-                      SELECT 1 FROM pg_catalog.pg_attribute a
-                      CROSS JOIN LATERAL pg_catalog.aclexplode(a.attacl) acl
-                      WHERE a.attrelid='public.jas_si_agent_task_review_events'::regclass
-                        AND a.attnum>0 AND NOT a.attisdropped AND acl.grantee=0
-                    )
-                    OR EXISTS (
-                      SELECT 1 FROM pg_catalog.pg_class c
-                      CROSS JOIN LATERAL pg_catalog.aclexplode(
-                        COALESCE(c.relacl,pg_catalog.acldefault('r',c.relowner))
-                      ) acl
-                      WHERE c.oid='public.jas_si_agent_task_review_events'::regclass
-                        AND acl.grantee=0
-                    )
-              """)
-              if cur.fetchone()[0]:
-                  raise SystemExit("Human-review migration replay retained unsafe PUBLIC/runtime/provisioner/owner ACLs")
-              print("Verified second replay removed seeded human-review column ACLs")
+
               # Pre-create database-owned SECURITY DEFINER principals and
               # seed Neon's cloud_admin ADMIN grant before the migrations add
               # neondb_owner's separate SET-only membership.
@@ -272,6 +233,46 @@ jobs:
                       cur.execute("RESET ROLE")
                       print("Seeded unsafe human-review column ACLs for idempotent replay test")
               cur.execute("RESET SESSION AUTHORIZATION")
+              cur.execute("""
+                  SELECT
+                    pg_catalog.has_any_column_privilege('jas_si_runtime',
+                      'public.jas_si_agent_task_review_events','SELECT')
+                    OR pg_catalog.has_any_column_privilege('jas_si_runtime',
+                      'public.jas_si_agent_task_review_events','INSERT')
+                    OR pg_catalog.has_any_column_privilege('jas_si_runtime',
+                      'public.jas_si_agent_task_review_events','UPDATE')
+                    OR pg_catalog.has_any_column_privilege('jas_si_runtime',
+                      'public.jas_si_agent_task_review_events','REFERENCES')
+                    OR pg_catalog.has_any_column_privilege('jas_si_provisioner',
+                      'public.jas_si_agent_task_review_events','SELECT')
+                    OR pg_catalog.has_any_column_privilege('jas_si_provisioner',
+                      'public.jas_si_agent_task_review_events','INSERT')
+                    OR pg_catalog.has_any_column_privilege('jas_si_provisioner',
+                      'public.jas_si_agent_task_review_events','UPDATE')
+                    OR pg_catalog.has_any_column_privilege('jas_si_provisioner',
+                      'public.jas_si_agent_task_review_events','REFERENCES')
+                    OR pg_catalog.has_any_column_privilege('jas_si_agent_task_owner',
+                      'public.jas_si_agent_task_review_events','UPDATE')
+                    OR pg_catalog.has_any_column_privilege('jas_si_agent_task_owner',
+                      'public.jas_si_agent_task_review_events','REFERENCES')
+                    OR EXISTS (
+                      SELECT 1 FROM pg_catalog.pg_attribute a
+                      CROSS JOIN LATERAL pg_catalog.aclexplode(a.attacl) acl
+                      WHERE a.attrelid='public.jas_si_agent_task_review_events'::regclass
+                        AND a.attnum>0 AND NOT a.attisdropped AND acl.grantee=0
+                    )
+                    OR EXISTS (
+                      SELECT 1 FROM pg_catalog.pg_class c
+                      CROSS JOIN LATERAL pg_catalog.aclexplode(
+                        COALESCE(c.relacl,pg_catalog.acldefault('r',c.relowner))
+                      ) acl
+                      WHERE c.oid='public.jas_si_agent_task_review_events'::regclass
+                        AND acl.grantee=0
+                    )
+              """)
+              if cur.fetchone()[0]:
+                  raise SystemExit("Human-review migration replay retained unsafe PUBLIC/runtime/provisioner/owner ACLs")
+              print("Verified second replay removed seeded human-review column ACLs")
 
               # The customer email limiter must be isolated behind its dedicated
               # NOLOGIN owner routine after every clean replay. Catch drift before
