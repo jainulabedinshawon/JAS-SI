@@ -41,8 +41,8 @@ class TestCustomerApiKeyRls(unittest.TestCase):
             "004_audit_event_id_identity.sql",
             "005_provisioner_tenant_row_lock.sql",
             "006_api_key_registry_role_grants.sql",
-            "007_customer_api_key_self_service.sql",
             "20261110_customer_identity.sql",
+            "007_customer_api_key_self_service.sql",
             "20261110_usage_metering.sql",
             "20261110_usage_idempotency_fingerprint.sql",
             "20261112_customer_identity_routines.sql",
@@ -132,11 +132,11 @@ class TestCustomerApiKeyRls(unittest.TestCase):
             [str(issued.key_id)],
         )
 
-    def test_customer_key_lifecycle_fails_closed_while_audit_grants_are_unsafe(self):
-        """Customer lifecycle stays unavailable until DB-owned audit routines replace direct grants."""
+    def test_customer_key_lifecycle_direct_table_paths_fail_closed(self):
+        """Customer-key lifecycle cannot use the legacy direct-table registry path."""
         from jas_si_agent.api_key_registry import ApiKeyError
 
-        with self.assertRaisesRegex(ApiKeyError, "audit isolation is not configured"):
+        with self.assertRaisesRegex(ApiKeyError, "Atomic API key provisioning failed"):
             self.registry.issue_key_with_audit(
                 tenant_id=self.tenant_a,
                 key_name="customer-owned-key",
@@ -147,12 +147,12 @@ class TestCustomerApiKeyRls(unittest.TestCase):
                 tenant_scope=self.tenant_a,
             )
 
-        with self.assertRaisesRegex(ApiKeyError, "audit isolation is not configured"):
+        with self.assertRaisesRegex(ApiKeyError, "Unable to list customer API keys"):
             self.registry.list_tenant_keys(
                 self.tenant_a, tenant_scope=self.tenant_a
             )
 
-        with self.assertRaisesRegex(ApiKeyError, "audit isolation is not configured"):
+        with self.assertRaisesRegex(ApiKeyError, "Atomic API key revocation failed"):
             self.registry.revoke_key_with_audit(
                 uuid.uuid4(),
                 revoked_by=f"customer:{uuid.uuid4()}",
@@ -160,28 +160,18 @@ class TestCustomerApiKeyRls(unittest.TestCase):
                 tenant_scope=self.tenant_a,
             )
 
-    def test_known_guc_spoofing_exposure_is_reproducible_until_secure_routines_land(self):
-        """Document the current RLS trust-boundary flaw; this is not a security pass.
-
-        The customer role can set its own custom GUC. This test intentionally
-        proves that the current direct-table design then exposes Tenant B rows.
-        Replace this test with a denial assertion when session-derived,
-        database-owned key routines are implemented.
-        """
+    def test_customer_role_cannot_read_api_keys_after_guc_spoofing(self):
+        """A caller-controlled tenant GUC cannot bypass revoked direct table grants."""
         with psycopg.connect(self.customer_dsn) as conn, conn.cursor() as cur:
             cur.execute(
                 "SELECT set_config('jas_si.tenant_id', %s, true)",
                 (str(self.tenant_b),),
             )
-            cur.execute(
-                "SELECT key_id FROM jas_si_api_keys WHERE tenant_id = %s",
-                (self.tenant_b,),
-            )
-            visible_ids = {str(row[0]) for row in cur.fetchall()}
-        self.assertTrue(
-            visible_ids,
-            "Expected the current mutable-GUC design to expose the foreign tenant fixture",
-        )
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                cur.execute(
+                    "SELECT key_id FROM jas_si_api_keys WHERE tenant_id = %s",
+                    (self.tenant_b,),
+                )
 
     def test_customer_role_cannot_issue_or_revoke_for_another_tenant(self):
         from jas_si_agent.api_key_registry import ApiKeyError
@@ -200,7 +190,7 @@ class TestCustomerApiKeyRls(unittest.TestCase):
         foreign = admin_registry.issue_key(
             self.tenant_b, "foreign-owned", ["authorization:check"], "operator"
         )
-        with self.assertRaisesRegex(ApiKeyError, "audit isolation is not configured"):
+        with self.assertRaisesRegex(ApiKeyError, "Atomic API key revocation failed"):
             self.registry.revoke_key_with_audit(
                 foreign.key_id,
                 revoked_by="customer",
