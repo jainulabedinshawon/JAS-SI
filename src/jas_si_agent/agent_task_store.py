@@ -294,7 +294,7 @@ class PostgresAgentTaskStore:
         except Exception as exc:
             raise AgentTaskStoreError("Unable to cancel agent task") from exc
 
-def verify_review_schema(self) -> bool:
+    def verify_review_schema(self) -> bool:
         """Verify the isolated human-review routine and append-only audit boundary."""
         import psycopg
 
