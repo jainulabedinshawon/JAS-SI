@@ -40,6 +40,16 @@ class TestPostgresApiKeyRegistry(unittest.TestCase):
             ROOT / "src/jas_si_agent/migrations/001_create_audit_tables.sql",
             ROOT / "src/jas_si_agent/migrations/002_create_tenant_api_keys.sql",
             ROOT / "src/jas_si_agent/migrations/003_atomic_api_key_provisioning.sql",
+            ROOT / "src/jas_si_agent/migrations/004_audit_event_id_identity.sql",
+            ROOT / "src/jas_si_agent/migrations/005_provisioner_tenant_row_lock.sql",
+            ROOT / "src/jas_si_agent/migrations/006_api_key_registry_role_grants.sql",
+            ROOT / "src/jas_si_agent/migrations/007_customer_api_key_self_service.sql",
+            ROOT / "src/jas_si_agent/migrations/20261110_customer_identity.sql",
+            ROOT / "src/jas_si_agent/migrations/20261112_customer_identity_routines.sql",
+            ROOT / "src/jas_si_agent/migrations/20261113_customer_api_key_routines.sql",
+            ROOT / "src/jas_si_agent/migrations/20261115_api_key_auth_boundary.sql",
+            ROOT / "src/jas_si_agent/migrations/20261115z_api_key_auth_tenant_lock_reassert.sql",
+            ROOT / "src/jas_si_agent/migrations/20261121_security_audit_writer_boundary.sql",
         ]
         with psycopg.connect(cls.dsn) as connection:
             with connection.cursor() as cursor:
@@ -52,6 +62,7 @@ class TestPostgresApiKeyRegistry(unittest.TestCase):
                         cursor.execute(
                             f"CREATE ROLE {role} NOLOGIN"
                         )
+                cursor.execute("CREATE ROLE jas_si_customer_runtime NOLOGIN")
                 for migration in migrations:
                     cursor.execute(migration.read_text(encoding="utf-8"))
 
