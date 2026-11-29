@@ -59,7 +59,7 @@ ALTER TABLE public.jas_si_agent_tasks
         'queued','running','cancel_requested','awaiting_verification',
         'human_review_required','closed_unverified',
         'succeeded','failed','cancelled'
-    ));
+    ) NOT VALID;
 
 ALTER TABLE public.jas_si_agent_tasks
     DROP CONSTRAINT IF EXISTS jas_si_agent_task_completion_consistency;
@@ -72,7 +72,14 @@ ALTER TABLE public.jas_si_agent_tasks
         (status IN ('queued','running','cancel_requested',
                     'awaiting_verification','human_review_required')
          AND completed_at IS NULL)
-    );
+    ) NOT VALID;
+
+-- Install the new checks without an immediate table scan, then validate them
+-- with PostgreSQL's lower-impact validation lock.
+ALTER TABLE public.jas_si_agent_tasks
+    VALIDATE CONSTRAINT jas_si_agent_task_status_check;
+ALTER TABLE public.jas_si_agent_tasks
+    VALIDATE CONSTRAINT jas_si_agent_task_completion_consistency;
 
 GRANT USAGE ON SCHEMA public TO jas_si_agent_review_audit_owner;
 GRANT CREATE ON SCHEMA public TO jas_si_agent_review_audit_owner;
