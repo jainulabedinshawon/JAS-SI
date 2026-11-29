@@ -11,7 +11,12 @@ from fastapi.testclient import TestClient
 
 from jas_si_agent import api
 from jas_si_agent.customer_portal import CUSTOMER_PORTAL_HTML
-from jas_si_agent.agent_task_store import AgentTask, AgentTaskNotFound, AgentTaskSubmission
+from jas_si_agent.agent_task_store import (
+    AgentTask,
+    AgentTaskAuditIntegrityError,
+    AgentTaskNotFound,
+    AgentTaskSubmission,
+)
 
 
 class FakeEventStore:
@@ -72,6 +77,7 @@ class FakeTaskStore:
         self.review_queue_requests = []
         self.review_history_requests = []
         self.review_schema_checks = 0
+        self.review_decision_error = None
 
     def create(self, **kwargs):
         self.created.append(kwargs)
@@ -127,6 +133,8 @@ class FakeTaskStore:
         return True
 
     def record_human_review_decision(self, **kwargs):
+        if self.review_decision_error is not None:
+            raise self.review_decision_error
         self.review_decisions.append(kwargs)
         if kwargs["task_id"] != self.task.task_id:
             raise AgentTaskNotFound("Task is not available for this tenant")
@@ -458,6 +466,32 @@ class TestAgentTaskAPI(TestCase):
             },
         )
         self.assertEqual(response.status_code, 422)
+        self.assertEqual(self.store.review_decisions, [])
+
+    def test_human_review_audit_integrity_failure_is_503_and_security_logged(self):
+        self.store.review_decision_error = AgentTaskAuditIntegrityError(
+            "append-only trigger rejected mutation"
+        )
+        response = self.client.post(
+            "/v1/customer/agent/tasks/00000000-0000-0000-0000-000000000080/review",
+            cookies={
+                "jassi_customer_session": "valid-customer-session",
+                "jassi_customer_csrf": "csrf-token",
+            },
+            headers={
+                "X-JAS-SI-CSRF": "csrf-token",
+                "Idempotency-Key": "review-integrity-001",
+            },
+            json={"decision": "close_unverified", "reason_code": "OWNER_CONFIRMED"},
+        )
+        self.assertEqual(response.status_code, 503)
+        self.assertTrue(
+            any(
+                event.get("event_type") == "human_review_audit_integrity_failure"
+                and event.get("sqlstate") == "55000"
+                for event in self.events.events
+            )
+        )
         self.assertEqual(self.store.review_decisions, [])
 
     def test_human_review_uses_server_derived_identity_and_never_asserts_success(self):
