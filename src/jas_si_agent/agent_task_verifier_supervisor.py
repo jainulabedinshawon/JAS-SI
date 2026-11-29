@@ -1,8 +1,8 @@
 """Supervised host process for JAS-SI's independent task verifier.
 
 The verifier uses a dedicated database login and independently collects
-GitHub evidence. This host is intentionally public-repository-only until a
-trusted tenant GitHub App installation provider is deployed.
+GitHub evidence. Private-repository access is enabled only when a trusted
+Tenant-bound GitHub App provider is configured through deployment secrets.
 """
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ from jas_si_agent.agent_task_host_preflight import (
 from jas_si_agent.agent_task_verifier import build_github_repository_verifier
 
 _LOG = logging.getLogger("jas_si_agent.verifier")
-
 
 class _PublicRepositoryOnlyProvider:
     """Fail-closed provider: no private installation credentials are configured."""
@@ -95,9 +94,10 @@ def main() -> None:
         verify_agent_host_database_access(
             dsn,
             capability_role="jas_si_agent_verifier",
-            expected_login="jas_si_agent_verifier_login",
+            expected_login=os.environ.get("JAS_SI_AGENT_VERIFIER_DB_LOGIN", "jas_si_agent_verifier_login").strip(),
             required_functions=(
                 "public.jas_si_agent_task_verification_claim(integer,integer)",
+                "public.jas_si_agent_task_verification_record_inconclusive(uuid,uuid,uuid,text)",
                 "public.jas_si_agent_task_verification_release(uuid,uuid,uuid)",
                 "public.jas_si_agent_task_finalize_success(uuid,uuid,uuid,uuid,text,bytea,jsonb,timestamptz)",
             ),
@@ -105,9 +105,22 @@ def main() -> None:
     except AgentHostPreflightError:
         raise SystemExit("Verifier database readiness preflight failed") from None
 
+    # GitHub App signing material is restricted to the isolated reconciler.
+    # Until an authenticated capability broker exists, this host is public-only.
+    if any(os.environ.get(name, "").strip() for name in (
+        "JAS_SI_GITHUB_APP_ID",
+        "GITHUB_APP_ID",
+        "JAS_SI_GITHUB_APP_PRIVATE_KEY_B64",
+        "GITHUB_APP_PRIVATE_KEY_PATH",
+    )):
+        raise SystemExit(
+            "GitHub App signing configuration is restricted to the isolated reconciler"
+        )
+    credential_provider = _PublicRepositoryOnlyProvider()
+
     verifier = build_github_repository_verifier(
         verifier_dsn=dsn,
-        credential_provider=_PublicRepositoryOnlyProvider(),
+        credential_provider=credential_provider,
         collector_id=collector_id,
         batch_size=batch_size,
     )

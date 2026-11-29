@@ -21,7 +21,6 @@ from jas_si_agent.agent_task_worker_runtime import build_github_repository_worke
 
 _LOG = logging.getLogger("jas_si_agent.worker")
 
-
 class _PublicRepositoryOnlyProvider:
     """Fail-closed provider: private installation credentials are not configured."""
 
@@ -87,7 +86,7 @@ def main() -> None:
         verify_agent_host_database_access(
             dsn,
             capability_role="jas_si_agent_worker",
-            expected_login="jas_si_agent_worker_login",
+            expected_login=os.environ.get("JAS_SI_AGENT_WORKER_DB_LOGIN", "jas_si_agent_worker_login").strip(),
             required_functions=(
                 "public.jas_si_agent_task_claim(uuid,integer)",
                 "public.jas_si_agent_task_renew(uuid,uuid,bigint,integer)",
@@ -99,10 +98,23 @@ def main() -> None:
     except AgentHostPreflightError:
         raise SystemExit("Worker database readiness preflight failed") from None
 
+    # GitHub App signing material is restricted to the isolated reconciler.
+    # Until an authenticated capability broker exists, this host is public-only.
+    if any(os.environ.get(name, "").strip() for name in (
+        "JAS_SI_GITHUB_APP_ID",
+        "GITHUB_APP_ID",
+        "JAS_SI_GITHUB_APP_PRIVATE_KEY_B64",
+        "GITHUB_APP_PRIVATE_KEY_PATH",
+    )):
+        raise SystemExit(
+            "GitHub App signing configuration is restricted to the isolated reconciler"
+        )
+    credential_provider = _PublicRepositoryOnlyProvider()
+
     worker = build_github_repository_worker(
         worker_dsn=dsn,
         worker_id=worker_id,
-        credential_provider=_PublicRepositoryOnlyProvider(),
+        credential_provider=credential_provider,
     )
     stop_event = threading.Event()
 
