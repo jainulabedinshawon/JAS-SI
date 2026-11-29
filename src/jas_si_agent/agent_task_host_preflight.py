@@ -99,6 +99,12 @@ def verify_agent_host_database_access(
         "EXISTS (SELECT 1 FROM pg_catalog.pg_roles unexpected_role "
         "WHERE unexpected_role.rolname NOT IN (session_user, current_user) "
         "AND pg_catalog.pg_has_role(session_user, unexpected_role.oid, 'MEMBER')), "
+        "EXISTS (SELECT 1 FROM pg_catalog.pg_roles capability_login "
+        "WHERE capability_login.rolname=current_user "
+        "AND (capability_login.rolcanlogin OR capability_login.rolsuper "
+        "OR capability_login.rolcreatedb OR capability_login.rolcreaterole "
+        "OR capability_login.rolreplication OR capability_login.rolbypassrls "
+        "OR capability_login.rolinherit)), "
         + routine_checks + ", " + ", ".join(table_checks)
     )
     try:
@@ -112,15 +118,16 @@ def verify_agent_host_database_access(
             "Agent host database connectivity or privilege preflight failed"
         ) from None
 
-    expected_length = 6 + len(required_functions) + len(table_checks)
+    expected_length = 7 + len(required_functions) + len(table_checks)
     if not row or len(row) != expected_length:
         raise AgentHostPreflightError("Agent host database preflight returned an invalid result")
     forbidden_role_membership = row[2]
     unsafe_login_attributes = row[3]
     privileged_role_membership = row[4]
     unexpected_role_membership = row[5]
-    routine_values = row[6 : 6 + len(required_functions)]
-    table_values = row[6 + len(required_functions) :]
+    unsafe_capability_role_attributes = row[6]
+    routine_values = row[7 : 7 + len(required_functions)]
+    table_values = row[7 + len(required_functions) :]
     if (
         row[0] != expected_login
         or row[1] != capability_role
@@ -128,6 +135,7 @@ def verify_agent_host_database_access(
         or unsafe_login_attributes is not False
         or privileged_role_membership is not False
         or unexpected_role_membership is not False
+        or unsafe_capability_role_attributes is not False
         or any(value is not True for value in routine_values)
         or any(value is not False for value in table_values)
     ):
