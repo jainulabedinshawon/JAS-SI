@@ -2,7 +2,7 @@
 
 ## Status
 
-- Implementation: proposed in the Main-compatible Human Review integration candidate; exact-head CI pending.
+- Status: CI-tested candidate; security review changes required. The latest audit-boundary hardening commit is pending exact-head CI.
 - Staging integration: NOT VERIFIED for migrations `20261202` and `20261203`.
 - Production verification: NOT PERFORMED.
 
@@ -12,7 +12,7 @@ The customer-facing HTTP handlers must authenticate the customer session, enforc
 
 The task database review routines additionally require the exact database login identity `jas_si_runtime`. They must not authorize a caller merely because its login is a member of the general runtime role. In particular, the GitHub webhook database login must not inherit human-review authority through role membership.
 
-The routines remain SECURITY DEFINER with a pinned `search_path=pg_catalog`, explicit EXECUTE grants, tenant-scoped task predicates, and append-only review-event storage.
+The routines remain SECURITY DEFINER with a pinned `search_path=pg_catalog`, explicit EXECUTE grants, tenant-scoped task predicates, and review-event storage protected by database triggers while those guards remain enabled.
 
 ## Important limitation
 
@@ -33,8 +33,28 @@ or if PUBLIC retains a column ACL.
 The PostgreSQL migration-chain workflow seeds unsafe column-level grants for PUBLIC,
 runtime, provisioner, and task-owner identities after its first migration pass. Its
 second pass must remove them and prove that no forbidden column ACL remains. This is
-a regression fixture in the workflow; it is not evidence of a successful run until
-the exact-head workflow completes.
+a regression fixture in the workflow. Exact-head CI evidence is required for every
+subsequent migration or readiness-boundary change.
+
+## Append-only boundary and privilege limitation
+
+The task-owner routine role receives only SELECT and INSERT on the review-event
+table, with matching SELECT/INSERT RLS policies. It receives no UPDATE, DELETE,
+TRUNCATE, REFERENCES, or TRIGGER table privilege. The UPDATE/DELETE and TRUNCATE
+guards are configured as ENABLE ALWAYS so they also run in replica mode.
+
+This is a runtime least-privilege and ordinary-mutation guard, not protection
+against a privileged table owner or database administrator. A role able to alter
+the table can disable or drop triggers and can change RLS policies. Therefore
+JAS-SI does not claim that an owner cannot mutate the audit table, nor that this
+table alone is a tamper-proof cryptographic audit anchor. Privileged-owner
+governance and independent audit evidence remain separate controls.
+
+The readiness check validates the exact `jas_si_runtime` login (not merely
+`current_user` after role switching), routine ownership/SECURITY DEFINER/
+search_path/PUBLIC EXECUTE state, forced RLS, workload-role ACLs, and
+ENABLE ALWAYS trigger state. The API rechecks this boundary after a bounded
+30-second cache TTL and fails closed when revalidation fails.
 
 ## Required validation
 
