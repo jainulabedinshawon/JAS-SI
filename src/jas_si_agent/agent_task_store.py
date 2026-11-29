@@ -442,13 +442,37 @@ class PostgresAgentTaskStore:
                        'public.jas_si_agent_task_human_review_decide(uuid,uuid,uuid,text,text,text)',
                        'EXECUTE'
                      ),
+                     NOT pg_catalog.has_function_privilege(
+                       'jas_si_agent_worker',
+                       'public.jas_si_agent_task_human_review_queue(uuid,integer)',
+                       'EXECUTE'
+                     ),
+                     NOT pg_catalog.has_function_privilege(
+                       'jas_si_agent_worker',
+                       'public.jas_si_agent_task_human_review_history(uuid,uuid,integer)',
+                       'EXECUTE'
+                     ),
+                     NOT pg_catalog.has_function_privilege(
+                       'jas_si_agent_verifier',
+                       'public.jas_si_agent_task_human_review_queue(uuid,integer)',
+                       'EXECUTE'
+                     ),
+                     NOT pg_catalog.has_function_privilege(
+                       'jas_si_agent_verifier',
+                       'public.jas_si_agent_task_human_review_history(uuid,uuid,integer)',
+                       'EXECUTE'
+                     ),
                      NOT EXISTS (
                        SELECT 1
                          FROM pg_catalog.pg_attribute a
                          CROSS JOIN LATERAL pg_catalog.aclexplode(a.attacl) acl
                         WHERE a.attrelid='public.jas_si_agent_task_review_events'::regclass
                           AND a.attnum>0 AND NOT a.attisdropped
-                          AND acl.grantee=0
+                          AND acl.grantee IN (
+                            0,
+                            (SELECT oid FROM pg_catalog.pg_roles
+                              WHERE rolname='jas_si_agent_task_owner')
+                          )
                      ),
                      EXISTS (
                        SELECT 1 FROM pg_catalog.pg_trigger t
