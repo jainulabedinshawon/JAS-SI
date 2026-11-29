@@ -77,6 +77,11 @@ class FakeTaskStore:
         self.review_queue_requests = []
         self.review_history_requests = []
         self.review_schema_checks = 0
+        self.review_metadata = {
+            "review_required": False,
+            "verification_status": None,
+            "verification_reason_code": None,
+        }
         self.review_decision_error = None
 
     def create(self, **kwargs):
@@ -91,11 +96,7 @@ class FakeTaskStore:
         self.review_metadata_requests.append(kwargs)
         if kwargs["task_id"] != self.task.task_id:
             raise AssertionError("review metadata must only be requested for the fetched task")
-        return {
-            "review_required": self.task.status == "human_review_required",
-            "verification_status": "INCONCLUSIVE" if self.task.status == "human_review_required" else None,
-            "verification_reason_code": "EVIDENCE_MISSING" if self.task.status == "human_review_required" else None,
-        }
+        return dict(self.review_metadata)
 
 
 
@@ -325,6 +326,11 @@ class TestAgentTaskAPI(TestCase):
         self.assertEqual(response.status_code, 404)
 
     def test_get_task_includes_sanitized_review_metadata_for_authenticated_tenant(self):
+        self.store.review_metadata = {
+            "review_required": True,
+            "verification_status": "INCONCLUSIVE",
+            "verification_reason_code": "EVIDENCE_MISSING",
+        }
         self.store.task = self.store.task.__class__(
             **{**self.store.task.__dict__, "status": "human_review_required"}
         )
