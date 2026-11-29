@@ -96,6 +96,9 @@ def verify_agent_host_database_access(
         "EXISTS (SELECT 1 FROM pg_catalog.pg_roles privileged_role "
         "WHERE privileged_role.rolname = ANY(%s::text[]) "
         "AND pg_catalog.pg_has_role(session_user, privileged_role.oid, 'MEMBER')), "
+        "EXISTS (SELECT 1 FROM pg_catalog.pg_roles unexpected_role "
+        "WHERE unexpected_role.rolname NOT IN (session_user, current_user) "
+        "AND pg_catalog.pg_has_role(session_user, unexpected_role.oid, 'MEMBER')), "
         + routine_checks + ", " + ", ".join(table_checks)
     )
     try:
@@ -109,20 +112,22 @@ def verify_agent_host_database_access(
             "Agent host database connectivity or privilege preflight failed"
         ) from None
 
-    expected_length = 5 + len(required_functions) + len(table_checks)
+    expected_length = 6 + len(required_functions) + len(table_checks)
     if not row or len(row) != expected_length:
         raise AgentHostPreflightError("Agent host database preflight returned an invalid result")
     forbidden_role_membership = row[2]
     unsafe_login_attributes = row[3]
     privileged_role_membership = row[4]
-    routine_values = row[5 : 5 + len(required_functions)]
-    table_values = row[5 + len(required_functions) :]
+    unexpected_role_membership = row[5]
+    routine_values = row[6 : 6 + len(required_functions)]
+    table_values = row[6 + len(required_functions) :]
     if (
         row[0] != expected_login
         or row[1] != capability_role
         or forbidden_role_membership is not False
         or unsafe_login_attributes is not False
         or privileged_role_membership is not False
+        or unexpected_role_membership is not False
         or any(value is not True for value in routine_values)
         or any(value is not False for value in table_values)
     ):
