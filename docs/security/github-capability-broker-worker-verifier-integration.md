@@ -2,9 +2,9 @@
 
 **Main integration:** MERGED in PR #164 at `9fadc5a03058a49f9985c2374a97e3dbb8005326`.
 **Code / exact-head CI:** IMPLEMENTED + TESTED on PR #164 (8/8 checks; 1,198 Python 3.10 unit tests and 1,198 Security Verification tests). These are PR-head results, not a claim that all seven required checks ran on the current Main commit.
-**Current Main audit baseline (2026-11-29):** `e9eb1a1a799d47368e5f05bab5cf58a390c359e8`.
-**Main push CI:** Python 3.12 Compatibility run `46259891780` SUCCESS on the audit-baseline SHA. The Main combined commit status currently reports Vercel SUCCESS only; seven required status contexts are configured by the active Main ruleset, and this audit does not claim all seven passed on this commit.
-**Vercel Production:** deployment `dpl_3ZfozZr1xox6S61ZKDiaNadAef2R` READY on the audit-baseline SHA. Direct `/health` returns HTTP 200 (`api_enabled=true`); `/ready` returns HTTP 200 with `agent_runtime=not_verified`.
+**Current Main (2026-11-29):** `a0e397b4292ee272e9aa71d096e29ccbaf13d9de`.
+**Main push CI:** 3/3 push-triggered workflows SUCCESS on this exact SHA: Agent Authorization Tests (`46268770947`), Post-Merge Security Verification (`46268770941`), and Python 3.12 Compatibility (`46268770916`). These are the observed push workflows; do not infer that all seven required ruleset status contexts ran.
+**Vercel Production:** deployment `dpl_GnJNCjNB91m73amQqXC43vfc6KSa` READY on the exact Main SHA. `/health` returns HTTP 200 (`api_enabled=true`); `/ready` returns HTTP 200 with `agent_runtime=not_verified`.
 **Staging runtime:** NOT DEPLOYED / NOT VERIFIED.
 **Production runtime:** NOT DEPLOYED / NOT VERIFIED.
 
@@ -39,21 +39,20 @@ Broker host:
 - The listener must run the dedicated Anycorn ASGI TLS-extension runtime with mandatory client-certificate verification. Do not mount the Broker routes on the public customer API or add a plaintext listener.
 - GitHub App ID/signing key remain Broker-only; never inject them into Worker or Verifier.
 
-## Current live infrastructure evidence (audit baseline: 2026-11-29)
+## Current live infrastructure evidence (Main `a0e397b4292ee272e9aa71d096e29ccbaf13d9de`, 2026-11-29)
 
-Read-only checks against Main audit baseline `e9eb1a1a799d47368e5f05bab5cf58a390c359e8` found:
+Read-only checks during this refresh found:
 
-- **Neon Staging:** branch `br-wandering-bonus-b32u1xg2` is Ready. The public schema contains 19 tables, including the Agent task/evidence/review tables and GitHub installation, repository-binding, installation-claim, and webhook-inbox tables. Current row counts are zero for tasks, evidence, review events, installations, repository bindings, installation claims, and webhook inbox.
-- **Neon Staging roles:** `jas_si_agent_broker_login`, `jas_si_agent_worker_login`, and `jas_si_agent_verifier_login` exist and have LOGIN=true, INHERIT=false, SUPERUSER=false, and BYPASSRLS=false. This audit did not re-check their role memberships or effective grants.
-- **Neon Production:** not re-audited in this refresh; do not infer Staging parity or Production readiness from the Staging catalog.
-- **GitHub:** Main ruleset `25719709` is active for `refs/heads/main`. It requires PR-based changes, thread resolution, linear history, and seven named status contexts; approving review count is zero under the configured solo-maintainer policy. Current Main's combined commit status reports Vercel SUCCESS only. The Python 3.12 Compatibility push workflow run `46259891780` passed on the audit-baseline SHA. No claim is made that all seven required status contexts passed on that Main commit.
-- **Open PR stack:** PRs #109–#113 remain Draft and stacked. PR #113 depends on #112, which depends on #111, #110, and #109; they are not independently mergeable/deployable as a group. PR #102 and other older stacks remain separate dependencies. Review the live PR graph before any merge.
-- **Vercel:** Production deployment `dpl_3ZfozZr1xox6S61ZKDiaNadAef2R` is READY on the exact audit-baseline Main SHA. Direct `/health` and `/ready` probes both returned HTTP 200. The health response reports API `ok` and `api_enabled=true`; readiness reports `agent_runtime=not_verified`. This is API health, not Agent Runtime readiness.
+- **Neon Staging:** branch `br-wandering-bonus-b32u1xg2` is Ready and contains 19 public base tables, including Agent task/evidence/review and GitHub installation/onboarding/webhook tables. Earlier audit found zero task, evidence, review-event, installation, repository-binding, installation-claim, and webhook-inbox rows; row counts were not re-queried in this refresh.
+- **Neon Staging roles:** Broker, Worker, and Verifier login roles all exist with LOGIN=true, INHERIT=false, SUPERUSER=false, and BYPASSRLS=false. Each is a member only of its corresponding capability role, with ADMIN=false and the granted capability role's INHERIT=false. This catalog membership check does not prove effective table/function grants or runtime connectivity.
+- **Neon Production:** read-only catalog checks found no `jas_si_agent_*` base tables and no `jas_si_agent_*` roles. Staging/Production parity is absent; no production migration was applied.
+- **GitHub:** Main is `a0e397b4292ee272e9aa71d096e29ccbaf13d9de`. The three observed push workflows on this exact SHA all completed successfully: Agent Authorization Tests, Post-Merge Security Verification, and Python 3.12 Compatibility. Active Main ruleset `25719709` requires PR-based changes, thread resolution, linear history, and seven named status contexts. The observed three push workflows are not evidence that all seven ruleset contexts ran. Current open PR inventory: #113–#108, #102, #100, #99, #98, #97, #96, #95, #90, and #80. #109–#113 are Draft stacked PRs; #97 is non-Draft but targets a feature branch rather than Main. No PR was merged or closed during this audit.
+- **Vercel:** Production deployment `dpl_GnJNCjNB91m73amQqXC43vfc6KSa` is READY on the exact Main SHA. Direct `/health` and `/ready` probes both returned HTTP 200. Health reports API `ok` and `api_enabled=true`; readiness reports `agent_runtime=not_verified`. This is API health, not Agent Runtime readiness.
 - **Render:** workspace service inventory is empty. No Broker, Worker, or Verifier process is deployed; no paid compute was created.
-- **Cloudflare:** account inventory has zero Zones, zero Worker scripts, and zero Hyperdrive configurations. No Cloudflare Broker runtime is deployed. The account has no configured Zone for zone-level inbound mTLS.
+- **Cloudflare:** live account API returned zero Zones and zero Worker scripts. No zone exists for zone-level inbound mTLS, and no Cloudflare Broker runtime is deployed. Earlier account inventory also showed zero Hyperdrive configurations; Hyperdrive was not re-queried in this refresh.
 - **Current runtime conclusion:** Broker code and local/CI tests exist, but no Staging or Production Broker/Worker/Verifier runtime lifecycle has been independently verified. Keep the Broker feature disabled in all live workloads.
 
-No secrets were decrypted, and no shared database writes/migrations, role/grant changes, credential changes, Vercel environment changes, deployment triggers, Render services, paid compute, or customer actions were performed during this audit.
+No secrets were decrypted, and no shared database writes/migrations, role/grant changes, credential changes, Vercel environment changes, deployment triggers, Render services, paid compute, or customer actions were performed during this audit. The current deployment's exact Main SHA and API health were independently checked; Agent Runtime remains NOT VERIFIED.
 
 ## Deployment and activation gates
 
