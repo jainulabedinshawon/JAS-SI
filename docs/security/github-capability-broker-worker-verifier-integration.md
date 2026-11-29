@@ -45,6 +45,7 @@ Read-only checks of Neon project odd-violet-93299575 found:
 - Staging task table has the database-principal guard trigger.
 - Production branch br-silent-moon-b3mwkv8u: 11 application tables; no Agent task/evidence/review tables and no Agent Broker/Worker/Verifier roles.
 - No application migration ledger table was found in either branch. Catalog state is direct object evidence, not proof of a complete ordered migration history.
+- Project network settings currently have an empty IP allowlist, protected-branches-only=false, and block-public-connections=false. Both Staging and Production branch records report protected=false; both read-write endpoints report passwordless_access=true and are idle/suspended. Treat these as outstanding infrastructure hardening items, not as permission to change shared access controls during this code integration.
 
 Vercel Production currently deploys Main commit 4ad26f8b813d773791701323b6d85b9ba93e671f and is READY. The non-decrypted environment inventory showed the customer and webhook DSNs are Preview-only on a separate historical branch; no Broker TLS client/server configuration was identified. No secrets were decrypted or changed.
 
