@@ -161,24 +161,19 @@ def main() -> None:
                     FOR EACH ROW
                     EXECUTE FUNCTION public.jas_si_agent_task_bind_db_principal()"""
             )
+            # INSERT does not fire the UPDATE guard: these two rows model
+            # pre-migration active leases/claims with no bound DB principal.
             cur.execute(
-                f"INSERT INTO public.{fixture}(id) VALUES (1),(2),(3),(4)"
-            )
-            # Legacy active leases/claims are deliberately unbound and must
-            # fail closed until expiry rather than being silently adopted.
-            cur.execute(
-                f"""UPDATE public.{fixture}
-                       SET lease_owner='legacy-worker',
-                           lease_expires_at=clock_timestamp()+interval '20 seconds'
-                     WHERE id=3"""
-            )
-            cur.execute(
-                f"""UPDATE public.{fixture}
-                       SET verifier_claim_token=%s,
-                           verifier_claimed_at=clock_timestamp(),
-                           verifier_lease_expires_at=clock_timestamp()+interval '20 seconds'
-                     WHERE id=4""",
-                (uuid.uuid4(),),
+                f"""INSERT INTO public.{fixture}(
+                       id,lease_owner,lease_expires_at,
+                       verifier_claim_token,verifier_claimed_at,
+                       verifier_lease_expires_at
+                   ) VALUES
+                       (1,NULL,NULL,NULL,NULL,NULL),
+                       (2,NULL,NULL,NULL,NULL,NULL),
+                       (3,'legacy-worker',clock_timestamp()+interval '20 seconds',NULL,NULL,NULL),
+                       (4,NULL,NULL,pg_catalog.gen_random_uuid(),clock_timestamp(),
+                        clock_timestamp()+interval '20 seconds')"""
             )
 
     def as_instance(login: str, capability: str, statement: str, params=()) -> None:
