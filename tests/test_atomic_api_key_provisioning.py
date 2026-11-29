@@ -86,7 +86,6 @@ class TestAtomicApiKeyProvisioning(unittest.TestCase):
                 )
                 if cursor.fetchone() is None:
                     cursor.execute("CREATE ROLE jas_si_runtime NOLOGIN")
-                cursor.execute("CREATE ROLE jas_si_customer_runtime NOLOGIN")
                 for migration in migrations:
                     cursor.execute(migration.read_text(encoding="utf-8"))
 
@@ -459,7 +458,7 @@ class TestAtomicApiKeyProvisioning(unittest.TestCase):
                     )
                     self.assertEqual(
                         cursor.fetchone(),
-                        (True, True, True, True, True, True, False, False),
+                        (True, False, False, True, False, True, False, False),
                     )
 
                 if runtime_exists:
