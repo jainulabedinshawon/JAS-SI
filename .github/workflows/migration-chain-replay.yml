@@ -842,7 +842,7 @@ jobs:
                       """SELECT * FROM public.jas_si_agent_task_human_review_decide(
                            %s,%s,%s,%s,%s,%s)""",
                       (
-                          review_task_id,tenant_id,review_reviewer_id,
+                          review_task_id,review_tenant_id,review_reviewer_id,
                           "request_more_evidence","NEED_MORE_EVIDENCE","review-close-001",
                       ),
                   )
