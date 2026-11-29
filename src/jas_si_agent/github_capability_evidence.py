@@ -56,10 +56,16 @@ def _file_evidence(client, *, task_id, repository, commit_sha, paths, role, leas
         content = item.get("content")
         if not isinstance(content, bytes):
             raise ValueError("Broker client returned invalid file content")
+        expected_blob_sha = hashlib.sha1(
+            b"blob " + str(len(content)).encode("ascii") + b"\\0" + content
+        ).hexdigest()
+        expected_sha256 = hashlib.sha256(content).hexdigest()
+        if item.get("blob_sha") != expected_blob_sha or item.get("sha256") != expected_sha256:
+            raise ValueError("Broker file content failed independent digest verification")
         files.append({
             "path": path,
-            "blob_sha": item["blob_sha"],
-            "sha256": item["sha256"],
+            "blob_sha": expected_blob_sha,
+            "sha256": expected_sha256,
             "size_bytes": len(content),
             "integrity": "VERIFIED",
         })
