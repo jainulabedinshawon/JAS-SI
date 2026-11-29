@@ -45,24 +45,13 @@ def main() -> None:
                 login_exists, capability_exists = cur.fetchone()
                 require(login_exists, f"Required login role missing: {login}")
                 require(capability_exists, f"Required capability role missing: {capability}")
-
                 cur.execute(f'ALTER ROLE "{login}" INHERIT')
-                cur.execute(f'REVOKE "{capability}" FROM "{login}"')
-                cur.execute(f'REVOKE "{capability}" FROM neondb_owner')
-                cur.execute(f'REVOKE "{capability}" FROM cloud_admin')
+                # Reset the cloud_admin -> neondb_owner ADMIN grant, but leave
+                # neondb_owner's own SET-only capability membership intact.
                 cur.execute(f'REVOKE "{login}" FROM neondb_owner')
-                cur.execute(f'REVOKE "{login}" FROM cloud_admin')
-                cur.execute(
-                    f'GRANT "{capability}" TO cloud_admin '
-                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
-                )
-                cur.execute(
-                    f'GRANT "{login}" TO cloud_admin '
-                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
-                )
 
-            # cloud_admin is the upstream managed grantor and delegates
-            # ADMIN OPTION to neondb_owner, matching the Neon graph.
+            # cloud_admin is the upstream managed grantor. It delegates ADMIN
+            # OPTION to neondb_owner, which then grants the login membership.
             cur.execute("SET SESSION AUTHORIZATION cloud_admin")
             for login, capability in pairs:
                 cur.execute(
@@ -75,9 +64,12 @@ def main() -> None:
                 )
             cur.execute("RESET SESSION AUTHORIZATION")
 
-            # neondb_owner is the direct grantor of the two service logins.
+            # neondb_owner is the direct grantor of the login-to-capability
+            # memberships. Rebuild only those rows with deliberately bad
+            # INHERIT options; never revoke the upstream capability grants.
             cur.execute("SET SESSION AUTHORIZATION neondb_owner")
             for login, capability in pairs:
+                cur.execute(f'REVOKE "{capability}" FROM "{login}"')
                 cur.execute(
                     f'GRANT "{capability}" TO "{login}" '
                     "WITH ADMIN FALSE, INHERIT TRUE, SET TRUE"
