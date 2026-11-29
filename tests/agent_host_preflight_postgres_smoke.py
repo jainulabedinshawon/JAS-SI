@@ -21,6 +21,7 @@ WORKER_FUNCTIONS = (
 )
 VERIFIER_FUNCTIONS = (
     "public.jas_si_agent_task_verification_claim(integer,integer)",
+    "public.jas_si_agent_task_verification_record_inconclusive(uuid,uuid,uuid,text)",
     "public.jas_si_agent_task_verification_release(uuid,uuid,uuid)",
     "public.jas_si_agent_task_finalize_success(uuid,uuid,uuid,uuid,text,bytea,jsonb,timestamptz)",
 )
@@ -182,6 +183,48 @@ def main() -> None:
         with conn.cursor() as cur:
             cur.execute("GRANT jas_si_runtime TO jas_si_agent_worker_login")
     expect_denied("Worker login membership in general runtime capability", WORKER_DSN, "jas_si_agent_worker", "jas_si_agent_worker_login", WORKER_FUNCTIONS)
+    with psycopg.connect(ADMIN_DSN, autocommit=True) as conn:
+        with conn.cursor() as cur:
+            cur.execute("CREATE ROLE jas_si_agent_unexpected_membership NOLOGIN")
+            cur.execute("GRANT jas_si_agent_unexpected_membership TO jas_si_agent_worker_login")
+    expect_denied(
+        "Worker login membership in an unexpected non-privileged role",
+        WORKER_DSN,
+        "jas_si_agent_worker",
+        "jas_si_agent_worker_login",
+        WORKER_FUNCTIONS,
+    )
+    with psycopg.connect(ADMIN_DSN, autocommit=True) as conn:
+        with conn.cursor() as cur:
+            cur.execute("REVOKE jas_si_agent_unexpected_membership FROM jas_si_agent_worker_login")
+            cur.execute("DROP ROLE jas_si_agent_unexpected_membership")
+            cur.execute("CREATE ROLE jas_si_worker_membership_grantor NOLOGIN")
+            cur.execute(
+                "GRANT jas_si_agent_worker TO jas_si_worker_membership_grantor "
+                "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
+            )
+            cur.execute(
+                "GRANT jas_si_agent_worker TO jas_si_agent_worker_login "
+                "WITH ADMIN FALSE, INHERIT TRUE, SET TRUE "
+                "GRANTED BY jas_si_worker_membership_grantor"
+            )
+    expect_denied(
+        "Worker login with an unsafe duplicate capability membership grant",
+        WORKER_DSN,
+        "jas_si_agent_worker",
+        "jas_si_agent_worker_login",
+        WORKER_FUNCTIONS,
+    )
+    with psycopg.connect(ADMIN_DSN, autocommit=True) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "REVOKE jas_si_agent_worker FROM jas_si_agent_worker_login "
+                "GRANTED BY jas_si_worker_membership_grantor"
+            )
+            cur.execute(
+                "REVOKE jas_si_agent_worker FROM jas_si_worker_membership_grantor"
+            )
+            cur.execute("DROP ROLE jas_si_worker_membership_grantor")
     with psycopg.connect(ADMIN_DSN, autocommit=True) as conn:
         with conn.cursor() as cur:
             cur.execute("REVOKE jas_si_runtime FROM jas_si_agent_worker_login")
