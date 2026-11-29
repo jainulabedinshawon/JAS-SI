@@ -238,6 +238,26 @@ class TestAgentTaskAPI(TestCase):
         else:
             api.app.dependency_overrides[api._require_api_key] = self.old_override
 
+    def test_openapi_exposes_github_task_input_and_review_response_contract(self):
+        schema = api.app.openapi()
+        request_schema = schema["components"]["schemas"]["AgentTaskCreateRequest"]
+        input_description = request_schema["properties"]["input_payload"]["description"]
+        self.assertIn("github.read_repository", input_description)
+        self.assertIn("full lowercase 40-character immutable SHA", input_description)
+        self.assertIn("HTTP 422", input_description)
+
+        task_schema = schema["components"]["schemas"]["AgentTaskResponse"]
+        self.assertIn("review_required", task_schema["properties"])
+        self.assertIn("verification_reason_code", task_schema["properties"])
+        self.assertIn("human_review_required", task_schema["properties"]["status"]["enum"])
+        self.assertEqual(
+            task_schema["properties"]["verification_status"]["enum"],
+            ["NOT_VERIFIED", "INCONCLUSIVE"],
+        )
+
+        get_schema = schema["paths"]["/v1/agent/tasks/{task_id}"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
+        self.assertEqual(get_schema["$ref"], "#/components/schemas/AgentTaskGetResponse")
+
     def test_submit_task_reserves_one_metered_unit_and_persists_tenant_scoped_task(self):
         response = self.client.post(
             "/v1/agent/tasks",
@@ -490,6 +510,11 @@ class TestAgentTaskAPI(TestCase):
 
         traversal = dict(base["input_payload"], paths=["../secrets.txt"])
         invalid_payloads.append(traversal)
+        invalid_payloads.append(dict(base["input_payload"], paths=["/etc/passwd"]))
+        invalid_payloads.append(dict(base["input_payload"], paths=["a\\b"]))
+        invalid_payloads.append(dict(base["input_payload"], paths=["\x00"]))
+        invalid_payloads.append(dict(base["input_payload"], paths=["x" * 501]))
+        invalid_payloads.append(dict(base["input_payload"], paths=["."]))
 
         duplicate_paths = dict(base["input_payload"], paths=["README.md", "README.md"])
         invalid_payloads.append(duplicate_paths)
