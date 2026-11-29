@@ -175,6 +175,10 @@ def main() -> None:
                        (4,NULL,NULL,pg_catalog.gen_random_uuid(),clock_timestamp(),
                         clock_timestamp()+interval '20 seconds')"""
             )
+            cur.execute(
+                f"GRANT SELECT,UPDATE ON public.{fixture} "
+                "TO jas_si_agent_worker,jas_si_agent_verifier"
+            )
 
     def as_instance(login: str, capability: str, statement: str, params=()) -> None:
         with psycopg.connect(dsn, autocommit=True) as conn:
