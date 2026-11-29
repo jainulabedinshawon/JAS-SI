@@ -406,6 +406,8 @@ BEGIN
            'public.jas_si_agent_task_review_events','TRUNCATE')
        OR pg_catalog.has_table_privilege('jas_si_agent_task_owner',
            'public.jas_si_agent_task_review_events','REFERENCES')
+       OR pg_catalog.has_table_privilege('jas_si_agent_task_owner',
+           'public.jas_si_agent_task_review_events','TRIGGER')
        OR EXISTS (
            SELECT 1
              FROM pg_catalog.pg_attribute a
