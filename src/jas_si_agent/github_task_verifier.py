@@ -206,12 +206,25 @@ def verify_github_repository_task(
         return inconclusive("WORKER_REPORTED_FAILURE_REQUIRES_SEPARATE_FAILURE_EVIDENCE")
 
     try:
-        evidence = collector.collect(
-            tenant_id=task.tenant_id,
-            repository=request.repository,
-            commit_sha=request.commit_sha,
-            paths=tuple(request.paths),
-        )
+        # Broker collectors require the server-loaded task and its current
+        # persisted claim token. Preserve the legacy collector protocol for
+        # public-only providers, but never downgrade a Broker collector.
+        collect_for_task = getattr(type(collector), "collect_for_task", None)
+        if callable(collect_for_task):
+            evidence = collect_for_task(
+                collector,
+                task=task,
+                repository=request.repository,
+                commit_sha=request.commit_sha,
+                paths=tuple(request.paths),
+            )
+        else:
+            evidence = collector.collect(
+                tenant_id=task.tenant_id,
+                repository=request.repository,
+                commit_sha=request.commit_sha,
+                paths=tuple(request.paths),
+            )
     except Exception:
         return inconclusive("INDEPENDENT_EVIDENCE_COLLECTION_FAILED")
 
