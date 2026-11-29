@@ -2,9 +2,10 @@
 
 ## Status
 
-- Status: CI-tested candidate; security review changes required. Earlier exact-head CI passed migration replay, PostgreSQL audit integration, runtime-boundary validation, API tests, and the other workflows at the then-current implementation head. Review-driven test and documentation commits have since advanced the branch; fresh exact-head CI is required before relying on those results for the current candidate.
-- Staging integration: NOT VERIFIED for migrations `20261202` and `20261203`.
-- Production verification: NOT PERFORMED.
+- Status: STAGING VERIFIED (database schema and role/privilege boundary only); exact-head CI TESTED. This does not establish end-to-end customer portal or Production readiness.
+- Staging integration: migrations `20261202`, `20261203`, and `20261204` were applied to Neon `jas-si-staging` on 2026-11-29 and the resulting catalog was inspected.
+- Staging evidence: review-event table owner is `jas_si_agent_review_audit_owner`; RLS and FORCE RLS are enabled; the validated `(task_id, tenant_id)` foreign key is present; both append-only triggers are `ENABLE ALWAYS`; task-owner has SELECT/INSERT only; runtime and provisioner have no direct table privileges; runtime can execute the three SECURITY DEFINER routines and a read-only queue call returned successfully; the GitHub webhook login, despite runtime role membership, cannot execute the review queue routine.
+- Production verification: NOT PERFORMED. No Production database or deployment changes were made.
 
 ## Trust boundary
 
