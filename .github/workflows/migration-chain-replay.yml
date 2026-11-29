@@ -921,6 +921,7 @@ jobs:
               cur.execute("RELEASE SAVEPOINT review_conflicting_replay")
 
               # The event row must never bind a valid task ID to another tenant.
+              cur.execute("RESET SESSION AUTHORIZATION")
               cur.execute("SET ROLE jas_si_agent_review_audit_owner")
               cur.execute("SAVEPOINT review_task_tenant_pair_guard")
               try:
@@ -940,6 +941,7 @@ jobs:
                   raise SystemExit("Human review event accepted a task/tenant mismatch")
               cur.execute("RELEASE SAVEPOINT review_task_tenant_pair_guard")
               cur.execute("RESET ROLE")
+              cur.execute("SET SESSION AUTHORIZATION jas_si_runtime")
 
               # Cross-tenant task IDs must resolve to no record, not disclose state.
               cur.execute(
