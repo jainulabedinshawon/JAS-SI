@@ -1,8 +1,23 @@
 # JAS-SI Customer Onboarding — Staging Activation Checklist
 
-**Latest verified audit update: 2026-11-28.** This section supersedes earlier environment/deployment snapshots below; older snapshots remain historical evidence.
+**Latest verified audit update: 2026-11-29.** The new top section is the current live evidence snapshot. Older sections below are retained as dated historical records and must not override this snapshot.
 
-## Latest verified state (2026-11-28)
+## Latest verified state (2026-11-29)
+
+- **Main and Vercel Production:** Main is 4ad26f8b813d773791701323b6d85b9ba93e671f. Production deployment dpl_DLUFucJ9bfKczMYHFGTxvHGiCJKZ is READY on that exact commit and has the jas-si.vercel.app alias. Deployment READY is not Agent Runtime readiness.
+- **GitHub CI:** The supplementary Runtime Database Boundary Validation workflow for PR #163 has now completed successfully. Its exact-head run was 46245789825 on PR head 8322c52ff8ec13867787acadb3552ce9ede3c736. This closes the pending workflow item from the prior handoff; it does not create production runtime evidence.
+- **Open PR dependency chain:** PRs #110, #111, #112, and #113 remain Open/Draft and stacked in that order. PR #113 still depends on the previous branch stack and must not be merged or retargeted wholesale. PR #102 and the other old stacked branches are not substitutes for the integrated Main migration in PR #163.
+- **Neon Staging:** Branch br-wandering-bonus-b32u1xg2 is Ready. Current catalog inventory has 19 application tables, including jas_si_agent_tasks, jas_si_agent_evidence_records, and jas_si_agent_task_review_events. The three Agent tables have zero rows. Dedicated Broker, Worker, and Verifier LOGIN roles exist; each is NOINHERIT, non-superuser, non-createdb, non-createrole, and non-bypassrls. Each has SET-only membership in its matching NOLOGIN capability role (ADMIN=false, INHERIT=false, SET=true). The task table has jas_si_agent_task_db_principal_guard. This supersedes older checklist statements that the Broker LOGIN was absent.
+- **Neon Production:** Branch br-silent-moon-b3mwkv8u is Ready, but has 11 application tables and no Agent task/evidence/review tables or Agent Broker/Worker/Verifier roles. Agent database runtime is not provisioned in Production.
+- **Migration history:** Neither branch exposes an application migration ledger table. Current catalogs prove present objects and role grants, not the full ordered migration history.
+- **Vercel environment metadata:** Read with decrypt=false. Customer DB/API-key DSNs, customer token pepper, and webhook DSN are Preview-only and branch-scoped to feat/github-oauth-state-pkce-contract-v1. No Broker mTLS client/server runtime configuration was identified. No secret values were decrypted or changed.
+- **Vercel runtime evidence:** The latest Production deployment is READY. Runtime log query for the latest 50 minutes returned no records; runtime error query for 24 hours returned no clusters. No application health response was independently obtained in this audit, so API and Agent Runtime readiness remain NOT VERIFIED.
+- **Render:** Workspace service inventory is empty. No Broker, Worker, or Verifier service is deployed; no paid compute was created.
+- **Safety:** This audit used read-only GitHub, Vercel metadata/log, Render inventory, and Neon catalog queries. No shared database writes or migrations, role/grant changes, credential changes, secret decryption, deployment trigger, service creation, payment action, or customer action occurred.
+
+This is an operator handoff, not a declaration that the Agent Runtime is live. Keep task submission, private-repository execution, customer activation, and Paid Plans gated until the isolated mTLS Broker, Worker and Verifier are deployed and a real Staging task lifecycle is independently verified.
+
+## Historical snapshot (2026-11-28)
 
 - **Main and Production:** Main is `4f189f4aea7bafdc44bff2dab6f74955258a9002`. Vercel Production deployment `dpl_4eoK7gGmHkvHbDQtxGd39EHuGgda` is READY on that exact Main commit. Live `/health`, `/pricing`, and `/plans` each returned HTTP 200. `/health` reports API enabled but is a liveness check only; `/ready` currently returns HTTP 404, so no Agent Runtime readiness endpoint is exposed by Production.
 - **Commercial boundary:** Production `/plans` reports `payment_status=not_connected`. Free exposes 100 technical monthly units and is purchasable; Starter, Pro, and Enterprise remain non-purchasable. Paid commerce and payment verification are not live.
