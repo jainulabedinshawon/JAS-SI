@@ -119,6 +119,15 @@ For every defect record:
 
 Fix confirmed defects in focused, reviewable changes. Do not create a new implementation before inspecting and reusing the existing one. Avoid broad refactors during defect correction. Do not close a finding merely because a PR merged or CI passed; verify the original failure condition is resolved.
 
+### 5.1 Pull-request technical review and merge policy
+
+- An external human reviewer is not a prerequisite for routine project pull requests. Do not add or request external reviewers unless the project owner explicitly authorizes it.
+- Every pull request must receive an AI-assisted technical audit of the actual diff, including security boundaries, authorization, tenant isolation, migrations, failure modes, tests and documentation as applicable.
+- Label this accurately as **AI-assisted technical review**. Never represent it as independent human review, independent security certification or a substitute for evidence.
+- Merge eligibility requires the audit to be complete, no unresolved Critical or High findings, all applicable required checks successful on the exact current head SHA, branch/ruleset conditions satisfied, and the PR description updated with evidence and limitations.
+- A failed, stale, incomplete or superseded check is not a pass. Re-run or wait for checks on the exact head after every relevant change.
+- This review policy does not authorize production migrations, production deployment activation, credential changes, destructive operations or paid resources; those retain their separate approval gates.
+
 ## 6. Standalone-first international SaaS strategy
 
 JAS-SI must be independently usable and launchable as a standalone SaaS product. It must not wait for full JAS Platform integration.
