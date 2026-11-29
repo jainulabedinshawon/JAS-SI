@@ -429,13 +429,13 @@ BEGIN
            SELECT 1 FROM pg_catalog.pg_trigger t
             WHERE t.tgrelid='public.jas_si_agent_task_review_events'::regclass
               AND t.tgname='jas_si_agent_task_review_events_immutable'
-              AND t.tgenabled='A'
+              AND t.tgenabled='A' AND t.tgtype=27
        )
        OR NOT EXISTS (
            SELECT 1 FROM pg_catalog.pg_trigger t
             WHERE t.tgrelid='public.jas_si_agent_task_review_events'::regclass
               AND t.tgname='jas_si_agent_task_review_events_no_truncate'
-              AND t.tgenabled='A'
+              AND t.tgenabled='A' AND t.tgtype=34
        ) THEN
         RAISE EXCEPTION 'Human review append-only audit boundary invalid';
     END IF;
