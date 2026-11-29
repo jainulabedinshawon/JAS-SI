@@ -24,6 +24,9 @@ class AgentTaskIdempotencyConflict(AgentTaskStoreError):
 class AgentTaskReviewConflict(AgentTaskStoreError):
     """A human review decision conflicts with the current task state."""
 
+class AgentTaskAuditIntegrityError(AgentTaskStoreError):
+    """An append-only audit integrity guard rejected a mutation."""
+
 
 class AgentTaskNotFound(AgentTaskStoreError):
     """A task is absent or not visible to the authenticated tenant."""
@@ -532,9 +535,16 @@ class PostgresAgentTaskStore:
         except (ValueError, AgentTaskStoreError):
             raise
         except Exception as exc:
-            if getattr(exc, "sqlstate", None) in {"22023", "55000", "40001"}:
+            sqlstate = getattr(exc, "sqlstate", None)
+            if sqlstate in {"J0001", "40001"}:
                 raise AgentTaskReviewConflict(
                     "Task review decision conflicts with the current task state"
+                ) from exc
+            if sqlstate == "22023":
+                raise ValueError("Invalid human review decision input") from exc
+            if sqlstate == "55000":
+                raise AgentTaskAuditIntegrityError(
+                    "Human review append-only audit integrity guard rejected a mutation"
                 ) from exc
             raise AgentTaskStoreError("Unable to record human review decision") from exc
 
