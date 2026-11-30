@@ -8,6 +8,14 @@ ALTER TABLE public.jas_si_tenants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.jas_si_api_keys ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.jas_si_api_key_provisioning_runs ENABLE ROW LEVEL SECURITY;
 
+-- Migration 007 created permissive FOR ALL policies for the provisioner.
+-- PostgreSQL OR-combines permissive policies, so these legacy allow-all
+-- policies would bypass the tenant-scoped policies created below.
+DROP POLICY IF EXISTS jas_si_tenants_provisioner
+    ON public.jas_si_tenants;
+DROP POLICY IF EXISTS jas_si_api_keys_provisioner
+    ON public.jas_si_api_keys;
+
 DROP POLICY IF EXISTS jas_si_provisioner_tenant_select
     ON public.jas_si_tenants;
 CREATE POLICY jas_si_provisioner_tenant_select
