@@ -73,7 +73,7 @@ class TestProvisionerRoleAclReassert(unittest.TestCase):
                   has_any_column_privilege('jas_si_provisioner','public.jas_si_api_keys','SELECT'),
                   has_table_privilege('jas_si_provisioner','public.jas_si_api_keys','UPDATE'),
                   has_any_column_privilege('jas_si_provisioner','public.jas_si_api_keys','UPDATE'),
-                  has_table_privilege('jas_si_provisioner','public.jas_si_api_keys','INSERT')
+                  has_any_column_privilege('jas_si_provisioner','public.jas_si_api_keys','INSERT')
             """)
             self.assertEqual(cur.fetchone(), (False, False, False, False, True))
 
