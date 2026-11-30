@@ -15,6 +15,7 @@ on:
       - "src/jas_si_agent/**"
       - "tests/test_*.py"
       - "docs/security/**"
+      - ".github/dependabot.yml"
       - ".github/workflows/**"
       - ".github/workflows/jas-si-agent-tests.yml"
 
@@ -31,6 +32,7 @@ on:
       - "src/jas_si_agent/**"
       - "tests/test_*.py"
       - "docs/security/**"
+      - ".github/dependabot.yml"
       - ".github/workflows/**"
       - ".github/workflows/jas-si-agent-tests.yml"
 

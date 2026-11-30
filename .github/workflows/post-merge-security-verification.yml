@@ -11,6 +11,7 @@ on:
       - "src/jas_si_agent/**"
       - "tests/**"
       - "requirements.lock.txt"
+      - ".github/dependabot.yml"
       - ".github/workflows/**"
       - ".github/workflows/post-merge-security-verification.yml"
 
@@ -24,6 +25,7 @@ on:
       - "src/jas_si_agent/**"
       - "tests/**"
       - "requirements.lock.txt"
+      - ".github/dependabot.yml"
       - ".github/workflows/**"
       - ".github/workflows/post-merge-security-verification.yml"
 
