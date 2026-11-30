@@ -56,7 +56,7 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                 cur.execute("CREATE ROLE neondb_owner NOLOGIN CREATEDB CREATEROLE")
             cur.execute("SELECT 1 FROM pg_roles WHERE rolname='cloud_admin'")
             if cur.fetchone() is None:
-                cur.execute("CREATE ROLE cloud_admin LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE")
+                cur.execute("CREATE ROLE cloud_admin LOGIN NOSUPERUSER NOCREATEDB CREATEROLE")
             # cloud_admin is created as a non-superuser above. Do not ALTER
             # its role attributes here: hosted CI's bootstrap principal has
             # CREATEROLE but is not a PostgreSQL superuser.
@@ -102,19 +102,27 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                         f'CREATE ROLE "{owner_role}" NOLOGIN NOSUPERUSER NOCREATEDB '
                         "NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT"
                     )
-            managed_roles = (
+            platform_roles = (
                 "jas_si_customer_runtime", "jas_si_runtime", "jas_si_provisioner",
-                *owner_roles,
             )
-            for managed_role in managed_roles:
+            for managed_role in platform_roles:
                 cur.execute(
                     f'GRANT "{managed_role}" TO cloud_admin '
                     "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
                 )
             cur.execute("SET SESSION AUTHORIZATION cloud_admin")
-            for managed_role in managed_roles:
+            for managed_role in platform_roles:
                 cur.execute(
                     f'GRANT "{managed_role}" TO neondb_owner '
+                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
+                )
+            # cloud_admin uses its CREATEROLE authority to grant ADMIN OPTION
+            # directly to neondb_owner. It must not itself become a member of
+            # these protected owner roles: the migration guard allows only the
+            # managed neondb_owner membership edge.
+            for owner_role in owner_roles:
+                cur.execute(
+                    f'GRANT "{owner_role}" TO neondb_owner '
                     "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
                 )
             cur.execute("RESET SESSION AUTHORIZATION")
