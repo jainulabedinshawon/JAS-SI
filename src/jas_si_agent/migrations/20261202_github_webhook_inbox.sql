@@ -24,7 +24,7 @@ END
 $preflight$;
 
 GRANT jas_si_runtime TO jas_si_github_webhook_login
-    WITH INHERIT FALSE, SET FALSE, ADMIN FALSE;
+    WITH INHERIT FALSE, SET FALSE;
 GRANT USAGE ON SCHEMA public TO jas_si_github_webhook_login;
 
 GRANT CREATE ON SCHEMA public TO jas_si_agent_task_owner;
