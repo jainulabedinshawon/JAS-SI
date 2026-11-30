@@ -551,13 +551,14 @@ class PostgresApiKeyRegistry:
         try:
             with psycopg.connect(self._dsn) as connection:
                 with connection.cursor() as cursor:
-                    if tenant_scope is not None:
-                        if tenant_scope != tenant_id:
-                            raise ApiKeyError("Customer tenant scope mismatch")
-                        cursor.execute(
-                            "SELECT set_config('jas_si.tenant_id', %s, true)",
-                            (str(tenant_scope),),
-                        )
+                    if tenant_scope is not None and tenant_scope != tenant_id:
+                        raise ApiKeyError("Customer tenant scope mismatch")
+                    # Bind every provisioning transaction to the requested tenant.
+                    # RLS fails closed when this transaction-local context is absent.
+                    cursor.execute(
+                        "SELECT set_config('jas_si.tenant_id', %s, true)",
+                        (str(tenant_id),),
+                    )
                     # Audit append obtains the global checkpoint lock and verifies
                     # the full chain inside the same transaction after the key
                     # and idempotency rows are staged. Any audit failure rolls
