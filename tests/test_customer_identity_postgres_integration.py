@@ -115,10 +115,11 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                         "NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT"
                     )
                 cur.execute(f'REVOKE "{owner_role}" FROM neondb_owner')
-            # Give cloud_admin narrowly scoped ADMIN authority, then let it
-            # issue the managed membership grants as a non-superuser. Retain
-            # its non-INHERIT/non-SET membership as the grantor identity, but
-            # remove ADMIN OPTION after issuing the downstream grants.
+            # cloud_admin is the managed grantor for neondb_owner's ADMIN
+            # membership. Keep ADMIN OPTION on cloud_admin: revoking it here
+            # would cascade into the downstream grant (PostgreSQL rejects the
+            # revoke while dependent grants exist), and the owner-boundary
+            # migrations explicitly validate this grantor provenance.
             for owner_role in owner_roles:
                 cur.execute(
                     f'GRANT "{owner_role}" TO cloud_admin '
@@ -131,8 +132,6 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                     "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
                 )
             cur.execute("RESET ROLE")
-            for owner_role in owner_roles:
-                cur.execute(f'REVOKE ADMIN OPTION FOR "{owner_role}" FROM cloud_admin')
             cur.execute("SET SESSION AUTHORIZATION neondb_owner")
             # Build the same tenant/RLS foundation used by the customer
             # application before exercising its dedicated runtime role.
