@@ -102,11 +102,13 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                     "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
                 )
             cur.execute("RESET SESSION AUTHORIZATION")
-            # Pre-create hardened SECURITY DEFINER owner roles, then mirror
-            # Neon grant provenance: cloud_admin owns the ADMIN grant while
-            # neondb_owner receives no INHERIT/SET through that grant. The
-            # identity migration can then add its separate SET-only membership.
+            # Create the hardened SECURITY DEFINER owner roles as the
+            # migration owner. PostgreSQL 16 gives the creating role an
+            # ADMIN-only membership; each owner-boundary migration then
+            # narrows that membership to SET-only. Do not make cloud_admin a
+            # member of an owner role: in Neon it is the grantor, not a member.
             owner_roles = ["jas_si_customer_identity_owner","jas_si_customer_key_owner","jas_si_api_key_auth_owner","jas_si_audit_writer_owner","jas_si_customer_rate_limit_owner"]
+            cur.execute("SET SESSION AUTHORIZATION neondb_owner")
             for owner_role in owner_roles:
                 cur.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=%s", (owner_role,))
                 if cur.fetchone() is None:
@@ -114,25 +116,6 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                         f'CREATE ROLE "{owner_role}" NOLOGIN NOSUPERUSER NOCREATEDB '
                         "NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT"
                     )
-                cur.execute(f'REVOKE "{owner_role}" FROM neondb_owner')
-            # cloud_admin is the managed grantor for neondb_owner's ADMIN
-            # membership. Keep ADMIN OPTION on cloud_admin: revoking it here
-            # would cascade into the downstream grant (PostgreSQL rejects the
-            # revoke while dependent grants exist), and the owner-boundary
-            # migrations explicitly validate this grantor provenance.
-            for owner_role in owner_roles:
-                cur.execute(
-                    f'GRANT "{owner_role}" TO cloud_admin '
-                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
-                )
-            cur.execute("SET ROLE cloud_admin")
-            for owner_role in owner_roles:
-                cur.execute(
-                    f'GRANT "{owner_role}" TO neondb_owner '
-                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
-                )
-            cur.execute("RESET ROLE")
-            cur.execute("SET SESSION AUTHORIZATION neondb_owner")
             # Build the same tenant/RLS foundation used by the customer
             # application before exercising its dedicated runtime role.
             for name in (
