@@ -102,13 +102,14 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                     "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
                 )
             cur.execute("RESET SESSION AUTHORIZATION")
-            # Create the hardened SECURITY DEFINER owner roles as the
-            # migration owner. PostgreSQL 16 gives the creating role an
-            # ADMIN-only membership; each owner-boundary migration then
-            # narrows that membership to SET-only. Do not make cloud_admin a
-            # member of an owner role: in Neon it is the grantor, not a member.
+            # Bootstrap the isolated SECURITY DEFINER owner roles as the
+            # administrative fixture principal, before switching to
+            # neondb_owner. PostgreSQL 16 automatically makes a non-superuser
+            # role creator a member of each role it creates; creating these
+            # roles as neondb_owner would therefore make an owner role a
+            # member of neondb_owner, which the migration correctly rejects.
+            # The migration itself establishes the narrow SET-only membership.
             owner_roles = ["jas_si_customer_identity_owner","jas_si_customer_key_owner","jas_si_api_key_auth_owner","jas_si_audit_writer_owner","jas_si_customer_rate_limit_owner"]
-            cur.execute("SET SESSION AUTHORIZATION neondb_owner")
             for owner_role in owner_roles:
                 cur.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=%s", (owner_role,))
                 if cur.fetchone() is None:
@@ -116,6 +117,7 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                         f'CREATE ROLE "{owner_role}" NOLOGIN NOSUPERUSER NOCREATEDB '
                         "NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT"
                     )
+            cur.execute("SET SESSION AUTHORIZATION neondb_owner")
             # Build the same tenant/RLS foundation used by the customer
             # application before exercising its dedicated runtime role.
             for name in (
