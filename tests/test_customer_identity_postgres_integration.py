@@ -83,6 +83,16 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
             if cur.fetchone()[0] is not None:
                 cur.execute("ALTER FUNCTION public.jas_si_reject_usage_event_mutation() OWNER TO neondb_owner")
             cur.execute("ALTER TABLE IF EXISTS public.jas_si_audit_events OWNER TO neondb_owner")
+            # Give the simulated managed grantor narrowly scoped ADMIN OPTION
+            # on the three platform roles before switching session identity.
+            # This mirrors the explicit role authority used by Neon migrations.
+            for managed_role in (
+                "jas_si_customer_runtime", "jas_si_runtime", "jas_si_provisioner"
+            ):
+                cur.execute(
+                    f'GRANT "{managed_role}" TO cloud_admin '
+                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
+                )
             cur.execute("SET SESSION AUTHORIZATION cloud_admin")
             for managed_role in (
                 "jas_si_customer_runtime", "jas_si_runtime", "jas_si_provisioner"
