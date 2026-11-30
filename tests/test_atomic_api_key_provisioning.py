@@ -481,6 +481,20 @@ class TestAtomicApiKeyProvisioning(unittest.TestCase):
         )
         with psycopg.connect(self.provisioner_dsn) as connection:
             with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT r.rolsuper, r.rolbypassrls, r.rolinherit,
+                           EXISTS (
+                               SELECT 1 FROM pg_catalog.pg_class c
+                               WHERE c.relname='jas_si_tenants'
+                                 AND c.relnamespace='public'::regnamespace
+                                 AND c.relowner=r.oid
+                           )
+                    FROM pg_catalog.pg_roles r
+                    WHERE r.rolname=current_user
+                    """
+                )
+                self.assertEqual(cursor.fetchone(), (False, False, False, False))
                 cursor.execute("SELECT count(*) FROM jas_si_tenants")
                 self.assertEqual(cursor.fetchone()[0], 0)
                 cursor.execute(
