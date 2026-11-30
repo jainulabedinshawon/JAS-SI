@@ -105,13 +105,17 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                         "NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT"
                     )
                 cur.execute(f'REVOKE "{owner_role}" FROM neondb_owner')
-            cur.execute("SET SESSION AUTHORIZATION cloud_admin")
+            # SET ROLE (rather than SET SESSION AUTHORIZATION) is
+            # required here: PostgreSQL records current_role as the grantor
+            # in pg_auth_members. The migration guard requires cloud_admin
+            # provenance for this managed ADMIN membership.
+            cur.execute("SET ROLE cloud_admin")
             for owner_role in owner_roles:
                 cur.execute(
                     f'GRANT "{owner_role}" TO neondb_owner '
                     "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
                 )
-            cur.execute("RESET SESSION AUTHORIZATION")
+            cur.execute("RESET ROLE")
             cur.execute("SET SESSION AUTHORIZATION neondb_owner")
             # Emit the exact catalog state before the identity migration's
             # fail-closed membership assertion; this is diagnostic only.
