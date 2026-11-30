@@ -38,17 +38,8 @@ CREATE POLICY jas_si_provisioner_tenant_lock
         )::uuid
     );
 
-DROP POLICY IF EXISTS jas_si_provisioner_api_key_select
-    ON public.jas_si_api_keys;
-CREATE POLICY jas_si_provisioner_api_key_select
-    ON public.jas_si_api_keys FOR SELECT
-    TO jas_si_provisioner
-    USING (
-        tenant_id = NULLIF(
-            current_setting('jas_si.tenant_id', true),
-            ''
-        )::uuid
-    );
+-- The provisioner has no API-key SELECT grant and does not read key rows.
+-- Do not create an RLS policy that suggests or enables broader access.
 
 DROP POLICY IF EXISTS jas_si_provisioner_api_key_insert
     ON public.jas_si_api_keys;
