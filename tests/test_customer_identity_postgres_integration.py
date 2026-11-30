@@ -119,6 +119,15 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                     f'GRANT "{managed_role}" TO cloud_admin '
                     "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
                 )
+            # GRANTED BY cloud_admin is valid only when cloud_admin itself
+            # holds ADMIN OPTION on each protected owner role. The bootstrap
+            # superuser establishes that prerequisite in this disposable CI
+            # fixture, matching the managed grantor chain checked by migration.
+            for owner_role in owner_roles:
+                cur.execute(
+                    f'GRANT "{owner_role}" TO cloud_admin '
+                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
+                )
             # PostgreSQL records membership GRANTs issued by a superuser
             # as granted by the bootstrap superuser, even after SET ROLE.
             # GRANTED BY explicitly models Neon's observed cloud_admin grantor
