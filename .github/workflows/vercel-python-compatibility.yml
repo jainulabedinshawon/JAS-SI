@@ -14,6 +14,7 @@ on:
       - "requirements.lock.txt"
       - "src/jas_si_agent/**"
       - "tests/**"
+      - ".github/dependabot.yml"
       - ".github/workflows/**"
       - ".github/workflows/vercel-python-compatibility.yml"
 
@@ -30,6 +31,7 @@ on:
       - "requirements.lock.txt"
       - "src/jas_si_agent/**"
       - "tests/**"
+      - ".github/dependabot.yml"
       - ".github/workflows/**"
       - ".github/workflows/vercel-python-compatibility.yml"
 
