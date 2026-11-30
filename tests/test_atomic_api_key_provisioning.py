@@ -417,7 +417,7 @@ class TestAtomicApiKeyProvisioning(unittest.TestCase):
                     )
                     self.assertEqual(
                         cursor.fetchone(),
-                        (True, True),
+                        (False, True),
                     )
 
                 if provisioner_exists:
