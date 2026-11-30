@@ -135,6 +135,7 @@ jobs:
               "20261130_customer_tenant_active_guard_reassert.sql",
               "20261130b_customer_identity_tenant_lock_acl_reassert.sql",
               "20261201_github_installation_binding.sql",
+              "20261202_github_webhook_inbox.sql",
               "20261130a_general_runtime_default_acl_boundary.sql",
               "20261201_agent_task_verifier_inconclusive_lifecycle.sql",
               # Historical-order regression: the GitHub capability migrations may
@@ -165,7 +166,7 @@ jobs:
               # not customer migrations. Create them explicitly on the empty DB.
               for role in (
                   "jas_si_runtime", "jas_si_provisioner", "jas_si_customer_runtime",
-                  "neondb_owner", "cloud_admin", "jas_si_agent_worker_login", "jas_si_agent_verifier_login",
+                  "neondb_owner", "cloud_admin", "jas_si_agent_worker_login", "jas_si_agent_verifier_login", "jas_si_github_webhook_login",
               ):
                   cur.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=%s", (role,))
                   if cur.fetchone() is None:
@@ -1157,3 +1158,7 @@ jobs:
       - name: Verify Neon managed grantor role boundary
         run: |
           python tests/test_neon_managed_grantor_role_boundary.py
+
+      - name: Verify GitHub webhook inbox identity and state machine
+        run: |
+          python tests/test_github_webhook_inbox_postgres_integration.py
