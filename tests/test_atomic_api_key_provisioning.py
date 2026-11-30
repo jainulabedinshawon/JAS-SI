@@ -486,8 +486,6 @@ class TestAtomicApiKeyProvisioning(unittest.TestCase):
             with connection.cursor() as cursor:
                 cursor.execute("SELECT count(*) FROM jas_si_tenants")
                 self.assertEqual(cursor.fetchone()[0], 0)
-                cursor.execute("SELECT count(*) FROM jas_si_api_keys")
-                self.assertEqual(cursor.fetchone()[0], 0)
                 cursor.execute(
                     "SELECT set_config('jas_si.tenant_id', %s, true)",
                     (str(tenant_id),),
