@@ -63,6 +63,7 @@ class TestAtomicApiKeyProvisioning(unittest.TestCase):
             ROOT / "src/jas_si_agent/migrations/20261115_api_key_auth_boundary.sql",
             ROOT / "src/jas_si_agent/migrations/20261116_api_key_bound_usage_routines.sql",
             ROOT / "src/jas_si_agent/migrations/20261121_security_audit_writer_boundary.sql",
+            ROOT / "src/jas_si_agent/migrations/20261203_api_key_provisioner_rls_policies.sql",
         ]
         with psycopg.connect(cls.dsn) as connection:
             with connection.cursor() as cursor:
@@ -416,7 +417,7 @@ class TestAtomicApiKeyProvisioning(unittest.TestCase):
                     )
                     self.assertEqual(
                         cursor.fetchone(),
-                        (True, True),
+                        (False, True),
                     )
 
                 if provisioner_exists:
@@ -475,6 +476,28 @@ class TestAtomicApiKeyProvisioning(unittest.TestCase):
                         """
                     )
                     self.assertFalse(cursor.fetchone()[0])
+
+    def test_provisioner_rls_fails_closed_without_tenant_context(self):
+        tenant_id = self._tenant()
+        other_tenant_id = self.admin_registry.create_tenant(
+            f"Atomic provisioning RLS isolation {uuid4()}"
+        )
+        with psycopg.connect(self.provisioner_dsn) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT count(*) FROM jas_si_tenants")
+                self.assertEqual(cursor.fetchone()[0], 0)
+                cursor.execute(
+                    "SELECT set_config('jas_si.tenant_id', %s, true)",
+                    (str(tenant_id),),
+                )
+                cursor.execute("SELECT tenant_id FROM jas_si_tenants")
+                self.assertEqual(cursor.fetchall(), [(tenant_id,)])
+                cursor.execute(
+                    "SELECT set_config('jas_si.tenant_id', %s, true)",
+                    (str(other_tenant_id),),
+                )
+                cursor.execute("SELECT tenant_id FROM jas_si_tenants")
+                self.assertEqual(cursor.fetchall(), [(other_tenant_id,)])
 
     def test_provisioner_role_executes_real_atomic_issue(self):
         tenant_id = self._tenant()
