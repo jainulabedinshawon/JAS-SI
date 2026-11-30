@@ -110,30 +110,20 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                     f'GRANT "{managed_role}" TO cloud_admin '
                     "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
                 )
-            # The managed grantor must hold ADMIN OPTION on each protected
-            # owner role before it can delegate that option to neondb_owner.
-            # Remove cloud_admin's temporary membership after delegation so
-            # the migration's owner-role graph guard sees only the intended
-            # neondb_owner membership edge.
-            for owner_role in owner_roles:
-                cur.execute(
-                    f'GRANT "{owner_role}" TO cloud_admin '
-                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
-                )
+            # Platform-role membership is provisioned by the managed
+            # grantor chain. Protected owner roles are intentionally different:
+            # their migration creates/grants membership while running as
+            # neondb_owner with ADMIN FALSE, INHERIT FALSE, SET TRUE. Do not
+            # pre-grant them to cloud_admin: that creates a dependent grant
+            # which cannot be safely revoked while preserving the downstream
+            # membership and would violate the owner-role graph guard.
             cur.execute("SET SESSION AUTHORIZATION cloud_admin")
             for managed_role in platform_roles:
                 cur.execute(
                     f'GRANT "{managed_role}" TO neondb_owner '
                     "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
                 )
-            for owner_role in owner_roles:
-                cur.execute(
-                    f'GRANT "{owner_role}" TO neondb_owner '
-                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
-                )
             cur.execute("RESET SESSION AUTHORIZATION")
-            for owner_role in owner_roles:
-                cur.execute(f'REVOKE "{owner_role}" FROM cloud_admin')
             cur.execute("SET SESSION AUTHORIZATION neondb_owner")
             # Build the same tenant/RLS foundation used by the customer
             # application before exercising its dedicated runtime role.
