@@ -53,5 +53,18 @@ This forward-repair status does not supersede or claim completion of the tenant-
 - Independent post-application catalog query confirmed: `jas_si_provisioner` remains LOGIN-enabled and is now NOINHERIT.
 - API-key table: table/column SELECT and UPDATE are absent; INSERT remains.
 - Provisioning-run table: table/column SELECT is absent; INSERT remains.
-- Production branch `br-silent-moon-b3mwkv8u` was queried read-only after the Staging change. It remains at the pre-repair state (LOGIN+INHERIT; observed SELECT/UPDATE grants remain). **Production was not modified.**
+- At the time of the Staging verification, Production branch `br-silent-moon-b3mwkv8u` was queried read-only and still had the pre-repair state (LOGIN+INHERIT; observed SELECT/UPDATE grants remained). The subsequent Production-only repair and its independent verification are recorded in the section below.
 - This is **STAGING VERIFIED** for the provisioner role and ACL catalog boundary only. It does not establish end-to-end API-key issuance, tenant isolation under live application traffic, Agent Runtime readiness, or Production verification.
+
+
+## Production application and independent catalog verification
+
+- Applied the exact Main migration `20261204_api_key_provisioner_role_acl_reassert.sql` from Main commit `d7f2111228b8039f6b76daa9362a8ef7bab364a7` to Neon Production branch `br-silent-moon-b3mwkv8u` only, after capturing a pre-change role, table ACL, column ACL, ownership, and membership snapshot.
+- Pre-change snapshot: `jas_si_provisioner` was LOGIN+INHERIT; API-key table had table-level SELECT/UPDATE and provisioning-run table had SELECT. Both target tables were owned by `neondb_owner`; the provisioner retained INSERT.
+- Applied the migration statements as a single transaction using the Production `neondb_owner` connection. The migration's own assertions completed without exception.
+- Independent post-application catalog query confirmed: `jas_si_provisioner` remains LOGIN-enabled, is NOINHERIT, and remains non-superuser, non-CREATEROLE, non-CREATEDB, and non-BYPASSRLS.
+- API-key table: table/column SELECT and UPDATE are absent; required table/column INSERT remains.
+- Provisioning-run table: table/column SELECT is absent; required INSERT remains.
+- Table ownership and other role column grants (API-key auth/usage/customer-key owner roles) were preserved in the post-change ACL snapshot.
+- Staging was rechecked after the Production operation and remains in its previously verified state.
+- This is **PRODUCTION VERIFIED** for the specific `jas_si_provisioner` role and two table ACL boundaries only. It does not establish end-to-end API-key issuance, tenant isolation under live application traffic, Agent Runtime readiness, or overall Production platform readiness.
