@@ -13,29 +13,54 @@ DROP POLICY IF EXISTS jas_si_provisioner_tenant_select
 CREATE POLICY jas_si_provisioner_tenant_select
     ON public.jas_si_tenants FOR SELECT
     TO jas_si_provisioner
-    USING (true);
+    USING (
+        tenant_id = NULLIF(
+            current_setting('jas_si.tenant_id', true),
+            ''
+        )::uuid
+    );
 
 DROP POLICY IF EXISTS jas_si_provisioner_tenant_lock
     ON public.jas_si_tenants;
 CREATE POLICY jas_si_provisioner_tenant_lock
     ON public.jas_si_tenants FOR UPDATE
     TO jas_si_provisioner
-    USING (true)
-    WITH CHECK (true);
+    USING (
+        tenant_id = NULLIF(
+            current_setting('jas_si.tenant_id', true),
+            ''
+        )::uuid
+    )
+    WITH CHECK (
+        tenant_id = NULLIF(
+            current_setting('jas_si.tenant_id', true),
+            ''
+        )::uuid
+    );
 
 DROP POLICY IF EXISTS jas_si_provisioner_api_key_select
     ON public.jas_si_api_keys;
 CREATE POLICY jas_si_provisioner_api_key_select
     ON public.jas_si_api_keys FOR SELECT
     TO jas_si_provisioner
-    USING (true);
+    USING (
+        tenant_id = NULLIF(
+            current_setting('jas_si.tenant_id', true),
+            ''
+        )::uuid
+    );
 
 DROP POLICY IF EXISTS jas_si_provisioner_api_key_insert
     ON public.jas_si_api_keys;
 CREATE POLICY jas_si_provisioner_api_key_insert
     ON public.jas_si_api_keys FOR INSERT
     TO jas_si_provisioner
-    WITH CHECK (true);
+    WITH CHECK (
+        tenant_id = NULLIF(
+            current_setting('jas_si.tenant_id', true),
+            ''
+        )::uuid
+    );
 
 -- Provisioning code appends idempotency rows but never reads them.
 -- Remove the legacy broad SELECT grant from migration 006 so a compromised
@@ -50,5 +75,10 @@ DROP POLICY IF EXISTS jas_si_provisioner_run_insert
 CREATE POLICY jas_si_provisioner_run_insert
     ON public.jas_si_api_key_provisioning_runs FOR INSERT
     TO jas_si_provisioner
-    WITH CHECK (true);
+    WITH CHECK (
+        tenant_id = NULLIF(
+            current_setting('jas_si.tenant_id', true),
+            ''
+        )::uuid
+    );
 
