@@ -57,14 +57,9 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
             cur.execute("SELECT 1 FROM pg_roles WHERE rolname='cloud_admin'")
             if cur.fetchone() is None:
                 cur.execute("CREATE ROLE cloud_admin LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE")
-            # Model the managed grant authority as a non-superuser with
-            # explicit ADMIN OPTION on only the dedicated owner roles. A
-            # PostgreSQL superuser grant is recorded as the bootstrap role,
-            # not cloud_admin, which would fail the migration's grantor guard.
-            cur.execute(
-                "ALTER ROLE cloud_admin LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE "
-                "NOREPLICATION NOBYPASSRLS NOINHERIT"
-            )
+            # cloud_admin is created as a non-superuser above. Do not ALTER
+            # its role attributes here: hosted CI's bootstrap principal has
+            # CREATEROLE but is not a PostgreSQL superuser.
             cur.execute("ALTER SCHEMA public OWNER TO neondb_owner")
             cur.execute("SELECT pg_catalog.format('ALTER DATABASE %I OWNER TO neondb_owner', current_database())")
             cur.execute(cur.fetchone()[0])
