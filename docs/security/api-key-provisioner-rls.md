@@ -17,7 +17,7 @@ The dedicated `jas_si_provisioner` role is constrained by row-level security. Ke
 ## Status
 
 - Implementation: **IMPLEMENTED** in this change.
-- Automated verification: **PENDING exact-head CI** (clean replay exposed that a tenant migration cannot alter privileged role attributes under the managed migration owner; role hardening belongs in privileged bootstrap, and the integration fixture now explicitly creates/asserts the least-privilege role).
+- Automated verification: **PENDING exact-head CI**; the prior run still exposed two visible tenant rows without context, so the regression now asserts authenticated session identity, RLS enabled state, FORCE state, owner membership, and bypass attributes before checking row visibility. (clean replay exposed that a tenant migration cannot alter privileged role attributes under the managed migration owner; role hardening belongs in privileged bootstrap, and the integration fixture now explicitly creates/asserts the least-privilege role).
 - Neon Staging / Production migration application: **NOT APPLIED**.
 - Live tenant isolation: **NOT VERIFIED** outside isolated PostgreSQL CI.
 
