@@ -163,6 +163,7 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                 "20261119_general_runtime_customer_identity_acl.sql",
                 "20261121_security_audit_writer_boundary.sql",
                 "20261122_customer_rate_limit_owner_boundary.sql",
+                "20261130b_customer_identity_tenant_lock_acl_reassert.sql",
             ):
                 migration_path = ROOT / "src" / "jas_si_agent" / "migrations" / name
                 try:
@@ -446,6 +447,44 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
             with psycopg.connect(self.admin_dsn) as conn, conn.cursor() as cur:
                 cur.execute(f'REVOKE "{temporary_role}" FROM "{owner}"')
                 cur.execute(f'DROP ROLE "{temporary_role}"')
+
+    def test_identity_owner_tenant_row_lock_acl_is_narrow_and_ready(self):
+        owner = "jas_si_customer_identity_owner"
+        with psycopg.connect(self.admin_dsn) as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    pg_catalog.has_column_privilege(%s, 'public.jas_si_tenants',
+                        'tenant_id', 'SELECT'),
+                    pg_catalog.has_column_privilege(%s, 'public.jas_si_tenants',
+                        'status', 'SELECT'),
+                    pg_catalog.has_column_privilege(%s, 'public.jas_si_tenants',
+                        'provisioning_lock_version', 'UPDATE'),
+                    pg_catalog.has_column_privilege(%s, 'public.jas_si_tenants',
+                        'status', 'UPDATE'),
+                    EXISTS (
+                        SELECT 1 FROM pg_catalog.pg_policies
+                         WHERE schemaname='public'
+                           AND tablename='jas_si_tenants'
+                           AND policyname='jas_si_tenants_customer_identity_owner_lock'
+                           AND cmd='UPDATE'
+                           AND roles @> ARRAY[owner]::name[]
+                    )
+                """,
+                (owner, owner, owner, owner),
+            )
+            self.assertEqual(cur.fetchone(), (True, True, True, False, True))
+
+        # PostgreSQL checks UPDATE privilege and UPDATE RLS policy for SELECT
+        # ... FOR SHARE. This reproduces the exact permission path used by
+        # customer identity routines without touching customer rows.
+        with psycopg.connect(self.admin_dsn) as conn, conn.cursor() as cur:
+            cur.execute("SET ROLE jas_si_customer_identity_owner")
+            cur.execute(
+                "SELECT tenant_id FROM public.jas_si_tenants "
+                "WHERE false FOR SHARE"
+            )
+            self.assertEqual(cur.fetchall(), [])
 
     def test_runtime_cannot_read_identity_tables_or_tenants_directly(self):
         with psycopg.connect(self.dsn) as conn, conn.cursor() as cur:
