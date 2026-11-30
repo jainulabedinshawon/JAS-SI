@@ -29,6 +29,7 @@ Worker and Verifier hosts:
 - `JAS_SI_GITHUB_CAPABILITY_CLIENT_CERT_PATH`: mounted workload client certificate.
 - `JAS_SI_GITHUB_CAPABILITY_CLIENT_KEY_PATH`: mounted workload private key.
 - `JAS_SI_GITHUB_CAPABILITY_CA_BUNDLE_PATH`: trusted Broker server CA bundle.
+- `JAS_SI_AGENT_HEALTH_BIND_HOST`: optional Worker/Verifier health listener bind host; set to `127.0.0.1` for a same-device/private loopback host. The default remains `0.0.0.0` for existing deployment compatibility.
 
 Broker host:
 

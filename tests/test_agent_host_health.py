@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import json
+import os
 import socket
 import threading
 import unittest
 import urllib.error
 import urllib.request
+from unittest.mock import patch
 
 from jas_si_agent.agent_host_health import AgentHostHealthServer, AgentHostHealthState
 
@@ -62,6 +64,23 @@ class AgentHostHealthTests(unittest.TestCase):
             self.request("/anything"),
             (404, {"status": "not_found"}),
         )
+
+    def test_health_bind_host_can_be_restricted_to_loopback_by_environment(self):
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        with patch.dict(os.environ, {"JAS_SI_AGENT_HEALTH_BIND_HOST": "127.0.0.1"}):
+            server = AgentHostHealthServer(self.state, port=port)
+        try:
+            self.assertEqual(server._server.server_address[0], "127.0.0.1")
+        finally:
+            server.close()
+
+    def test_rejects_invalid_health_bind_host(self):
+        invalid_hosts = ("", "127.0.0.1/path", "127.0.0.1" + chr(10) + "x", "127.0.0.1" + chr(92) + "x")
+        for host in invalid_hosts:
+            with self.subTest(host=repr(host)), self.assertRaises(ValueError):
+                AgentHostHealthServer(self.state, host=host, port=self.port)
 
     def test_rejects_invalid_staleness_and_port(self):
         for seconds in (0, 0.9, 301):
