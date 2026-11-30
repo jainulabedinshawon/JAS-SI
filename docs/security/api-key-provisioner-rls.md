@@ -53,7 +53,7 @@ This forward-repair status does not supersede or claim completion of the tenant-
 - Independent post-application catalog query confirmed: `jas_si_provisioner` remains LOGIN-enabled and is now NOINHERIT.
 - API-key table: table/column SELECT and UPDATE are absent; INSERT remains.
 - Provisioning-run table: table/column SELECT is absent; INSERT remains.
-- Production branch `br-silent-moon-b3mwkv8u` was queried read-only after the Staging change. It remains at the pre-repair state (LOGIN+INHERIT; observed SELECT/UPDATE grants remain). **Production was not modified.**
+- At the time of the Staging verification, Production branch `br-silent-moon-b3mwkv8u` was queried read-only and still had the pre-repair state (LOGIN+INHERIT; observed SELECT/UPDATE grants remained). The subsequent Production-only repair and its independent verification are recorded in the section below.
 - This is **STAGING VERIFIED** for the provisioner role and ACL catalog boundary only. It does not establish end-to-end API-key issuance, tenant isolation under live application traffic, Agent Runtime readiness, or Production verification.
 
 
