@@ -479,7 +479,9 @@ class TestAtomicApiKeyProvisioning(unittest.TestCase):
 
     def test_provisioner_rls_fails_closed_without_tenant_context(self):
         tenant_id = self._tenant()
-        other_tenant_id = self._tenant()
+        other_tenant_id = self.admin_registry.create_tenant(
+            f"Atomic provisioning RLS isolation {uuid4()}"
+        )
         with psycopg.connect(self.provisioner_dsn) as connection:
             with connection.cursor() as cursor:
                 cursor.execute("SELECT count(*) FROM jas_si_tenants")
