@@ -106,6 +106,11 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                         f'CREATE ROLE "{owner_role}" NOLOGIN NOSUPERUSER NOCREATEDB '
                         "NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT"
                     )
+            # PostgreSQL preserves the original grantor when an existing
+            # membership is re-granted. Remove any stale fixture membership
+            # before cloud_admin creates the Neon-equivalent ADMIN grant.
+            for owner_role in owner_roles:
+                cur.execute(f'REVOKE "{owner_role}" FROM neondb_owner')
             platform_roles = (
                 "jas_si_customer_runtime", "jas_si_runtime", "jas_si_provisioner",
             )
