@@ -66,8 +66,11 @@ class AgentHostHealthTests(unittest.TestCase):
         )
 
     def test_health_bind_host_can_be_restricted_to_loopback_by_environment(self):
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
         with patch.dict(os.environ, {"JAS_SI_AGENT_HEALTH_BIND_HOST": "127.0.0.1"}):
-            server = AgentHostHealthServer(self.state, port=self.port)
+            server = AgentHostHealthServer(self.state, port=port)
         try:
             self.assertEqual(server._server.server_address[0], "127.0.0.1")
         finally:
