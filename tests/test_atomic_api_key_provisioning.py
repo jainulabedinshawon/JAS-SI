@@ -477,6 +477,25 @@ class TestAtomicApiKeyProvisioning(unittest.TestCase):
                     )
                     self.assertFalse(cursor.fetchone()[0])
 
+    def test_provisioner_rls_fails_closed_without_tenant_context(self):
+        with psycopg.connect(self.dsn) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT set_config('role', 'jas_si_provisioner', true)"
+                )
+                cursor.execute("SELECT count(*) FROM jas_si_tenants")
+                self.assertEqual(cursor.fetchone()[0], 0)
+                cursor.execute("SELECT count(*) FROM jas_si_api_keys")
+                self.assertEqual(cursor.fetchone()[0], 0)
+                cursor.execute(
+                    "SELECT set_config('jas_si.tenant_id', %s, true)",
+                    (str(uuid.uuid4()),),
+                )
+                cursor.execute("SELECT count(*) FROM jas_si_tenants")
+                self.assertEqual(cursor.fetchone()[0], 0)
+                cursor.execute("SELECT count(*) FROM jas_si_api_keys")
+                self.assertEqual(cursor.fetchone()[0], 0)
+
     def test_provisioner_role_executes_real_atomic_issue(self):
         tenant_id = self._tenant()
         issued = self._issue(tenant_id, "test:restricted-role-success")
