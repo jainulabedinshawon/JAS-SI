@@ -83,33 +83,18 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
             if cur.fetchone()[0] is not None:
                 cur.execute("ALTER FUNCTION public.jas_si_reject_usage_event_mutation() OWNER TO neondb_owner")
             cur.execute("ALTER TABLE IF EXISTS public.jas_si_audit_events OWNER TO neondb_owner")
-            # Give the simulated managed grantor narrowly scoped ADMIN OPTION
-            # on the three platform roles before switching session identity.
-            # This mirrors the explicit role authority used by Neon migrations.
-            for managed_role in (
-                "jas_si_customer_runtime", "jas_si_runtime", "jas_si_provisioner"
-            ):
-                cur.execute(
-                    f'GRANT "{managed_role}" TO cloud_admin '
-                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
-                )
-            cur.execute("SET SESSION AUTHORIZATION cloud_admin")
-            for managed_role in (
-                "jas_si_customer_runtime", "jas_si_runtime", "jas_si_provisioner"
-            ):
-                cur.execute(
-                    f'GRANT "{managed_role}" TO neondb_owner '
-                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
-                )
-            cur.execute("RESET SESSION AUTHORIZATION")
-            # Mirror the safe pre-migration Neon membership accepted by the
-            # migration guard: the protected owner role is granted only to
-            # neondb_owner with SET OPTION (no ADMIN or INHERIT). Keep the
-            # bootstrap creator out of the owner role's membership graph.
-            # The identity migration must create its own owner role while running as neondb_owner.
-            # Pre-creating it as the bootstrap principal removes neondb_owner's
-            # ADMIN OPTION and makes the migration's guarded self-membership GRANT fail.
-            owner_roles = ["jas_si_customer_key_owner","jas_si_api_key_auth_owner","jas_si_audit_writer_owner","jas_si_customer_rate_limit_owner"]
+            # Simulate the managed Neon grantor chain for every role whose
+            # migration reasserts membership while running as neondb_owner.
+            # cloud_admin first receives ADMIN OPTION from the bootstrap
+            # principal, then grants it to neondb_owner; the migration can
+            # safely narrow that membership to ADMIN FALSE / SET TRUE.
+            owner_roles = [
+                "jas_si_customer_identity_owner",
+                "jas_si_customer_key_owner",
+                "jas_si_api_key_auth_owner",
+                "jas_si_audit_writer_owner",
+                "jas_si_customer_rate_limit_owner",
+            ]
             for owner_role in owner_roles:
                 cur.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=%s", (owner_role,))
                 if cur.fetchone() is None:
@@ -117,10 +102,22 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                         f'CREATE ROLE "{owner_role}" NOLOGIN NOSUPERUSER NOCREATEDB '
                         "NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT"
                     )
+            managed_roles = (
+                "jas_si_customer_runtime", "jas_si_runtime", "jas_si_provisioner",
+                *owner_roles,
+            )
+            for managed_role in managed_roles:
                 cur.execute(
-                    f'GRANT "{owner_role}" TO neondb_owner '
-                    "WITH ADMIN FALSE, INHERIT FALSE, SET TRUE"
+                    f'GRANT "{managed_role}" TO cloud_admin '
+                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
                 )
+            cur.execute("SET SESSION AUTHORIZATION cloud_admin")
+            for managed_role in managed_roles:
+                cur.execute(
+                    f'GRANT "{managed_role}" TO neondb_owner '
+                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
+                )
+            cur.execute("RESET SESSION AUTHORIZATION")
             cur.execute("SET SESSION AUTHORIZATION neondb_owner")
             # Build the same tenant/RLS foundation used by the customer
             # application before exercising its dedicated runtime role.
