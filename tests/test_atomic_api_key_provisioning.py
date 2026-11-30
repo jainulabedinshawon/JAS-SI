@@ -526,6 +526,19 @@ class TestAtomicApiKeyProvisioning(unittest.TestCase):
                         False,
                     ),
                 )
+                cursor.execute(
+                    """
+                    SELECT count(*)
+                    FROM pg_catalog.pg_policies
+                    WHERE schemaname='public'
+                      AND tablename IN ('jas_si_tenants', 'jas_si_api_keys')
+                      AND policyname IN (
+                          'jas_si_tenants_provisioner',
+                          'jas_si_api_keys_provisioner'
+                      )
+                    """
+                )
+                self.assertEqual(cursor.fetchone()[0], 0)
                 cursor.execute("SELECT count(*) FROM jas_si_tenants")
                 self.assertEqual(cursor.fetchone()[0], 0)
                 cursor.execute(
