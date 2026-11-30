@@ -65,6 +65,7 @@ class TestAtomicApiKeyProvisioning(unittest.TestCase):
             ROOT / "src/jas_si_agent/migrations/20261115z_api_key_auth_tenant_lock_reassert.sql",
             ROOT / "src/jas_si_agent/migrations/20261116_api_key_bound_usage_routines.sql",
             ROOT / "src/jas_si_agent/migrations/20261121_security_audit_writer_boundary.sql",
+            ROOT / "src/jas_si_agent/migrations/20261203_api_key_provisioner_rls_policies.sql",
         ]
         with psycopg.connect(cls.dsn) as connection:
             with connection.cursor() as cursor:
@@ -74,11 +75,15 @@ class TestAtomicApiKeyProvisioning(unittest.TestCase):
                 if cursor.fetchone() is None:
                     cursor.execute(
                         "CREATE ROLE jas_si_provisioner LOGIN "
+                        "NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE "
+                        "NOREPLICATION NOINHERIT "
                         "PASSWORD 'test-only-provisioner-password'"
                     )
                 else:
                     cursor.execute(
                         "ALTER ROLE jas_si_provisioner LOGIN "
+                        "NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE "
+                        "NOREPLICATION NOINHERIT "
                         "PASSWORD 'test-only-provisioner-password'"
                     )
                 cursor.execute(
@@ -413,7 +418,7 @@ class TestAtomicApiKeyProvisioning(unittest.TestCase):
                     )
                     self.assertEqual(
                         cursor.fetchone(),
-                        (True, True),
+                        (False, True),
                     )
 
                 if provisioner_exists:
@@ -472,6 +477,82 @@ class TestAtomicApiKeyProvisioning(unittest.TestCase):
                         """
                     )
                     self.assertFalse(cursor.fetchone()[0])
+
+    def test_provisioner_rls_fails_closed_without_tenant_context(self):
+        tenant_id = self._tenant()
+        other_tenant_id = self.admin_registry.create_tenant(
+            f"Atomic provisioning RLS isolation {uuid4()}"
+        )
+        with psycopg.connect(self.provisioner_dsn) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT r.rolsuper, r.rolbypassrls, r.rolcreatedb,
+                           r.rolcreaterole, r.rolreplication, r.rolinherit,
+                           EXISTS (
+                               SELECT 1 FROM pg_catalog.pg_class c
+                               WHERE c.relname='jas_si_tenants'
+                                 AND c.relnamespace='public'::regnamespace
+                                 AND c.relowner=r.oid
+                           )
+                    FROM pg_catalog.pg_roles r
+                    WHERE r.rolname='jas_si_provisioner'
+                    """
+                )
+                self.assertEqual(
+                    cursor.fetchone(),
+                    (False, False, False, False, False, False, False),
+                )
+                cursor.execute(
+                    """
+                    SELECT current_user, session_user,
+                           c.relrowsecurity, c.relforcerowsecurity,
+                           pg_has_role(current_user, c.relowner, 'MEMBER'),
+                           r.rolsuper, r.rolbypassrls
+                    FROM pg_catalog.pg_class c
+                    JOIN pg_catalog.pg_roles r ON r.rolname=current_user
+                    WHERE c.oid='public.jas_si_tenants'::regclass
+                    """
+                )
+                self.assertEqual(
+                    cursor.fetchone(),
+                    (
+                        "jas_si_provisioner",
+                        "jas_si_provisioner",
+                        True,
+                        False,
+                        False,
+                        False,
+                        False,
+                    ),
+                )
+                cursor.execute(
+                    """
+                    SELECT count(*)
+                    FROM pg_catalog.pg_policies
+                    WHERE schemaname='public'
+                      AND tablename IN ('jas_si_tenants', 'jas_si_api_keys')
+                      AND policyname IN (
+                          'jas_si_tenants_provisioner',
+                          'jas_si_api_keys_provisioner'
+                      )
+                    """
+                )
+                self.assertEqual(cursor.fetchone()[0], 0)
+                cursor.execute("SELECT count(*) FROM jas_si_tenants")
+                self.assertEqual(cursor.fetchone()[0], 0)
+                cursor.execute(
+                    "SELECT set_config('jas_si.tenant_id', %s, true)",
+                    (str(tenant_id),),
+                )
+                cursor.execute("SELECT tenant_id FROM jas_si_tenants")
+                self.assertEqual(cursor.fetchall(), [(tenant_id,)])
+                cursor.execute(
+                    "SELECT set_config('jas_si.tenant_id', %s, true)",
+                    (str(other_tenant_id),),
+                )
+                cursor.execute("SELECT tenant_id FROM jas_si_tenants")
+                self.assertEqual(cursor.fetchall(), [(other_tenant_id,)])
 
     def test_provisioner_role_executes_real_atomic_issue(self):
         tenant_id = self._tenant()
