@@ -2,9 +2,10 @@
 
 ## Status
 
-- Durable inbox schema and database routines: **IMPLEMENTED** on the integration branch.
-- Dedicated database login boundary: **IMPLEMENTED**; the role is created as `NOLOGIN`.
-- PostgreSQL replay/integration coverage: **IMPLEMENTED**; execution remains **NOT VERIFIED** until exact-head CI completes.
+- Durable inbox schema and database routines: **INTEGRATED** on `main` via PR #176 (merge commit `9a167f67a48d1a760f6d0697bb1f49d8e7e2cbbe`).
+- Dedicated database login boundary: **IMPLEMENTED**; `jas_si_github_webhook_login` is created as `NOLOGIN`, with no direct inbox/audit table privileges.
+- PostgreSQL 16 clean migration replay and inbox identity/state-machine integration tests: **TESTED** on PR #176 exact head (`e1793fa42ce06e342c9d794c596563fdc859b887`); all required PR checks passed.
+- Staging and Production database application: **NOT VERIFIED / NOT APPLIED**.
 - HTTP webhook ingress, HMAC-to-database wiring, inbox consumer/reconciler, live delivery, and tenant installation reconciliation: **NOT VERIFIED / NOT INCLUDED IN THIS DATABASE MILESTONE**.
 - No staging or production database migration has been applied by this change.
 
