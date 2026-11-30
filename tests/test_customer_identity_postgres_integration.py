@@ -110,17 +110,26 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                     f'GRANT "{managed_role}" TO cloud_admin '
                     "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
                 )
-            # Platform-role membership is provisioned by the managed
-            # grantor chain. Protected owner roles are intentionally different:
-            # their migration creates/grants membership while running as
-            # neondb_owner with ADMIN FALSE, INHERIT FALSE, SET TRUE. Do not
-            # pre-grant them to cloud_admin: that creates a dependent grant
-            # which cannot be safely revoked while preserving the downstream
-            # membership and would violate the owner-role graph guard.
+            # Model the managed Neon grantor chain. cloud_admin delegates
+            # ADMIN OPTION on each protected owner role to neondb_owner.
+            # Keep this grantor edge: the migration guard explicitly permits
+            # this exact cloud_admin -> neondb_owner ADMIN-only membership
+            # alongside the narrowed neondb_owner SET membership. Revoking it
+            # would fail with dependent privileges and would not model Neon.
+            for owner_role in owner_roles:
+                cur.execute(
+                    f'GRANT "{owner_role}" TO cloud_admin '
+                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
+                )
             cur.execute("SET SESSION AUTHORIZATION cloud_admin")
             for managed_role in platform_roles:
                 cur.execute(
                     f'GRANT "{managed_role}" TO neondb_owner '
+                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
+                )
+            for owner_role in owner_roles:
+                cur.execute(
+                    f'GRANT "{owner_role}" TO neondb_owner '
                     "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
                 )
             cur.execute("RESET SESSION AUTHORIZATION")
