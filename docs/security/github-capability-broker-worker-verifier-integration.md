@@ -39,6 +39,19 @@ Broker host:
 - The listener must run the dedicated Anycorn ASGI TLS-extension runtime with mandatory client-certificate verification. Do not mount the Broker routes on the public customer API or add a plaintext listener.
 - GitHub App ID/signing key remain Broker-only; never inject them into Worker or Verifier.
 
+## Focused tenant-lock repair update (2026-11-30)
+
+The focused PR #171 repair was merged to Main at `90d3a903ddf547f3f4803475d7f7b59b163906fa`. The post-merge Main check suite completed with 18/18 checks successful.
+
+- **Neon Staging:** the exact migration `20261130b_customer_identity_tenant_lock_acl_reassert.sql` from Main was applied to branch `br-wandering-bonus-b32u1xg2` only. The migration preconditions passed: the dedicated owner role and tenant table/column existed and RLS was enabled.
+- **Independent post-apply catalog verification:** RLS remains enabled; SELECT on `tenant_id` and `status` is present; UPDATE on `provisioning_lock_version` is present; UPDATE on `status` is absent; table-wide UPDATE is absent; and the `jas_si_tenants_customer_identity_owner_lock` UPDATE policy exists.
+- **Role-level row-lock probe:** `SET ROLE jas_si_customer_identity_owner` followed by `SELECT tenant_id FROM public.jas_si_tenants WHERE false FOR SHARE` and `RESET ROLE` completed without a permission error. The query returned zero rows because it intentionally used `WHERE false`; this verifies permission to execute the row-lock query, not tenant-row behavior under a populated dataset.
+- **Neon Production:** no SQL or migration was executed against Production. Production branch `br-silent-moon-b3mwkv8u` was not modified.
+- **Vercel Production:** deployment `dpl_mjmrQXKDss4By3Tg5XYq6dBzACvD` is READY on the same Main SHA. This does not establish Agent Runtime readiness.
+- **Runtime:** Broker/Worker/Verifier deployment and real task lifecycle remain NOT VERIFIED.
+
+The 2026-11-29 read-only audit below is retained as a historical baseline; its pre-repair Staging drift findings are superseded by this focused 2026-11-30 post-migration evidence. The earlier statement that the migration had not been applied describes the state at that historical audit time only.
+
 ## Current live infrastructure evidence (audit baseline: 2026-11-29)
 
 Read-only checks against Main audit baseline `e9eb1a1a799d47368e5f05bab5cf58a390c359e8` found:
