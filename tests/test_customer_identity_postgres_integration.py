@@ -92,11 +92,10 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                     "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
                 )
             cur.execute("RESET SESSION AUTHORIZATION")
-            # Pre-create only the hardened SECURITY DEFINER owner roles.
-            # The identity migration itself must establish neondb_owner's
-            # SET-only membership; pre-granting ADMIN here can leave a
-            # PostgreSQL grantor/admin-option combination that its fail-closed
-            # catalog guard correctly rejects.
+            # Pre-create hardened SECURITY DEFINER owner roles, then mirror
+            # Neon grant provenance: cloud_admin owns the ADMIN grant while
+            # neondb_owner receives no INHERIT/SET through that grant. The
+            # identity migration can then add its separate SET-only membership.
             owner_roles = ["jas_si_customer_identity_owner","jas_si_customer_key_owner","jas_si_api_key_auth_owner","jas_si_audit_writer_owner","jas_si_customer_rate_limit_owner"]
             for owner_role in owner_roles:
                 cur.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=%s", (owner_role,))
@@ -106,6 +105,13 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                         "NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT"
                     )
                 cur.execute(f'REVOKE "{owner_role}" FROM neondb_owner')
+            cur.execute("SET SESSION AUTHORIZATION cloud_admin")
+            for owner_role in owner_roles:
+                cur.execute(
+                    f'GRANT "{owner_role}" TO neondb_owner '
+                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
+                )
+            cur.execute("RESET SESSION AUTHORIZATION")
             cur.execute("SET SESSION AUTHORIZATION neondb_owner")
             # Emit the exact catalog state before the identity migration's
             # fail-closed membership assertion; this is diagnostic only.
