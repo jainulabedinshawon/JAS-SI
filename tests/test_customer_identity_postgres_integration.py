@@ -132,6 +132,32 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                 )
             cur.execute("RESET SESSION AUTHORIZATION")
             cur.execute("SET SESSION AUTHORIZATION neondb_owner")
+            # Temporary CI diagnostic: capture the exact protected-role
+            # attributes and membership provenance immediately before replay.
+            cur.execute(
+                """SELECT rolname, rolcanlogin, rolsuper, rolcreatedb,
+                          rolcreaterole, rolreplication, rolbypassrls, rolinherit
+                     FROM pg_catalog.pg_roles
+                    WHERE rolname = ANY(%s)
+                    ORDER BY rolname""",
+                (owner_roles,),
+            )
+            print("CUSTOMER_IDENTITY_OWNER_ROLE_ATTRIBUTES:", repr(cur.fetchall()), flush=True)
+            cur.execute(
+                """SELECT granted_role.rolname AS granted_role,
+                          member_role.rolname AS member_role,
+                          grantor_role.rolname AS grantor_role,
+                          m.admin_option, m.inherit_option, m.set_option
+                     FROM pg_catalog.pg_auth_members AS m
+                     JOIN pg_catalog.pg_roles AS granted_role ON granted_role.oid = m.roleid
+                     JOIN pg_catalog.pg_roles AS member_role ON member_role.oid = m.member
+                     JOIN pg_catalog.pg_roles AS grantor_role ON grantor_role.oid = m.grantor
+                    WHERE granted_role.rolname = ANY(%s)
+                       OR member_role.rolname = ANY(%s)
+                    ORDER BY granted_role.rolname, member_role.rolname, grantor_role.rolname""",
+                (owner_roles, owner_roles),
+            )
+            print("CUSTOMER_IDENTITY_OWNER_ROLE_MEMBERSHIPS:", repr(cur.fetchall()), flush=True)
             # Build the same tenant/RLS foundation used by the customer
             # application before exercising its dedicated runtime role.
             for name in (
