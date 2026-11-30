@@ -57,9 +57,13 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
             cur.execute("SELECT 1 FROM pg_roles WHERE rolname='cloud_admin'")
             if cur.fetchone() is None:
                 cur.execute("CREATE ROLE cloud_admin LOGIN SUPERUSER CREATEDB CREATEROLE")
-            # Match Neon's managed administrative role: cloud_admin is a
-            # superuser and can grant memberships without becoming a member.
-            cur.execute("ALTER ROLE cloud_admin LOGIN SUPERUSER CREATEDB CREATEROLE INHERIT BYPASSRLS")
+            else:
+                # Neon staging confirms cloud_admin is the managed superuser
+                # grantor. Reconcile a role left by earlier shared CI suites
+                # to that exact provider role model before creating grants.
+                cur.execute(
+                    "ALTER ROLE cloud_admin WITH LOGIN SUPERUSER CREATEDB CREATEROLE"
+                )
             cur.execute("ALTER SCHEMA public OWNER TO neondb_owner")
             cur.execute("SELECT pg_catalog.format('ALTER DATABASE %I OWNER TO neondb_owner', current_database())")
             cur.execute(cur.fetchone()[0])
@@ -83,18 +87,18 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
             if cur.fetchone()[0] is not None:
                 cur.execute("ALTER FUNCTION public.jas_si_reject_usage_event_mutation() OWNER TO neondb_owner")
             cur.execute("ALTER TABLE IF EXISTS public.jas_si_audit_events OWNER TO neondb_owner")
-            cur.execute("SET SESSION AUTHORIZATION cloud_admin")
-            for managed_role in (
-                "jas_si_customer_runtime", "jas_si_runtime", "jas_si_provisioner"
-            ):
-                cur.execute(
-                    f'GRANT "{managed_role}" TO neondb_owner '
-                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
-                )
-            cur.execute("RESET SESSION AUTHORIZATION")
-            # Pre-create SECURITY DEFINER owner roles and mirror Neon:
-            # cloud_admin ADMIN grant + migration-created neondb_owner SET grant.
-            owner_roles = ["jas_si_customer_identity_owner","jas_si_customer_key_owner","jas_si_api_key_auth_owner","jas_si_audit_writer_owner","jas_si_customer_rate_limit_owner"]
+            # Simulate the managed Neon grantor chain for every role whose
+            # migration reasserts membership while running as neondb_owner.
+            # cloud_admin first receives ADMIN OPTION from the bootstrap
+            # principal, then grants it to neondb_owner; the migration can
+            # safely narrow that membership to ADMIN FALSE / SET TRUE.
+            owner_roles = [
+                "jas_si_customer_identity_owner",
+                "jas_si_customer_key_owner",
+                "jas_si_api_key_auth_owner",
+                "jas_si_audit_writer_owner",
+                "jas_si_customer_rate_limit_owner",
+            ]
             for owner_role in owner_roles:
                 cur.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=%s", (owner_role,))
                 if cur.fetchone() is None:
@@ -102,31 +106,41 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                         f'CREATE ROLE "{owner_role}" NOLOGIN NOSUPERUSER NOCREATEDB '
                         "NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT"
                     )
-            # Mirror Neon grant provenance: the superuser cloud_admin grants
-            # ADMIN membership directly to neondb_owner without becoming a
-            # member of the protected owner roles itself.
-            cur.execute("SET SESSION AUTHORIZATION cloud_admin")
+            # PostgreSQL preserves the original grantor when an existing
+            # membership is re-granted. Remove any stale fixture membership
+            # before cloud_admin creates the Neon-equivalent ADMIN grant.
+            for owner_role in owner_roles:
+                cur.execute(f'REVOKE "{owner_role}" FROM neondb_owner')
+            platform_roles = (
+                "jas_si_customer_runtime", "jas_si_runtime", "jas_si_provisioner",
+            )
+            for managed_role in platform_roles:
+                cur.execute(
+                    f'GRANT "{managed_role}" TO cloud_admin '
+                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
+                )
+            # cloud_admin is the PostgreSQL 16 bootstrap superuser in every
+            # integration workflow using this fixture. It can issue GRANTED BY
+            # cloud_admin without a self-membership grant. Do not make
+            # cloud_admin a member of protected owner roles: the production
+            # migration intentionally rejects every member except neondb_owner.
+            # PostgreSQL records membership GRANTs issued by a superuser
+            # as granted by the bootstrap superuser, even after SET ROLE.
+            # GRANTED BY explicitly models Neon's observed cloud_admin grantor
+            # in this disposable CI fixture; it does not change production SQL.
+            for managed_role in platform_roles:
+                cur.execute(
+                    f'GRANT "{managed_role}" TO neondb_owner '
+                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE "
+                    "GRANTED BY cloud_admin"
+                )
             for owner_role in owner_roles:
                 cur.execute(
                     f'GRANT "{owner_role}" TO neondb_owner '
-                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
+                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE "
+                    "GRANTED BY cloud_admin"
                 )
-            cur.execute("RESET SESSION AUTHORIZATION")
             cur.execute("SET SESSION AUTHORIZATION neondb_owner")
-            # Emit the exact catalog state before the identity migration's
-            # fail-closed membership assertion; this is diagnostic only.
-            cur.execute("""
-                SELECT granted.rolname, member.rolname, grantor.rolname,
-                       m.admin_option, m.inherit_option, m.set_option
-                  FROM pg_catalog.pg_auth_members m
-                  JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
-                  JOIN pg_catalog.pg_roles member ON member.oid=m.member
-                  JOIN pg_catalog.pg_roles grantor ON grantor.oid=m.grantor
-                 WHERE granted.rolname='jas_si_customer_identity_owner'
-                    OR member.rolname='jas_si_customer_identity_owner'
-                 ORDER BY granted.rolname,member.rolname,grantor.rolname
-            """)
-            print("customer identity owner membership fixture:", cur.fetchall())
             # Build the same tenant/RLS foundation used by the customer
             # application before exercising its dedicated runtime role.
             for name in (
@@ -136,8 +150,8 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                 "004_audit_event_id_identity.sql",
                 "005_provisioner_tenant_row_lock.sql",
                 "006_api_key_registry_role_grants.sql",
-                "007_customer_api_key_self_service.sql",
                 "20261110_customer_identity.sql",
+                "007_customer_api_key_self_service.sql",
                 "20261112_customer_identity_routines.sql",
                 "20261113_customer_api_key_routines.sql",
                 "20261110_customer_rate_limits.sql",

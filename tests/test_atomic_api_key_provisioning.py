@@ -54,11 +54,17 @@ class TestAtomicApiKeyProvisioning(unittest.TestCase):
             ROOT / "src/jas_si_agent/migrations/004_audit_event_id_identity.sql",
             ROOT / "src/jas_si_agent/migrations/005_provisioner_tenant_row_lock.sql",
             ROOT / "src/jas_si_agent/migrations/006_api_key_registry_role_grants.sql",
+            ROOT / "src/jas_si_agent/migrations/20261110_customer_identity.sql",
+            ROOT / "src/jas_si_agent/migrations/007_customer_api_key_self_service.sql",
             ROOT / "src/jas_si_agent/migrations/20261110_usage_metering.sql",
             ROOT / "src/jas_si_agent/migrations/20261110_usage_idempotency_fingerprint.sql",
             ROOT / "src/jas_si_agent/migrations/20261111_usage_append_only_role_grants.sql",
+            ROOT / "src/jas_si_agent/migrations/20261112_customer_identity_routines.sql",
+            ROOT / "src/jas_si_agent/migrations/20261113_customer_api_key_routines.sql",
             ROOT / "src/jas_si_agent/migrations/20261115_api_key_auth_boundary.sql",
+            ROOT / "src/jas_si_agent/migrations/20261115z_api_key_auth_tenant_lock_reassert.sql",
             ROOT / "src/jas_si_agent/migrations/20261116_api_key_bound_usage_routines.sql",
+            ROOT / "src/jas_si_agent/migrations/20261121_security_audit_writer_boundary.sql",
         ]
         with psycopg.connect(cls.dsn) as connection:
             with connection.cursor() as cursor:
@@ -452,7 +458,7 @@ class TestAtomicApiKeyProvisioning(unittest.TestCase):
                     )
                     self.assertEqual(
                         cursor.fetchone(),
-                        (True, True, True, True, True, True, False, False),
+                        (True, False, False, True, False, True, False, False),
                     )
 
                 if runtime_exists:

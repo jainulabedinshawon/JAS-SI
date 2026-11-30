@@ -142,7 +142,16 @@ class CapabilityTlsListenerTests(unittest.TestCase):
             async def probe_app(scope, receive, send):
                 tls = scope.get("extensions", {}).get("tls", {})
                 chain = tls.get("client_cert_chain", ())
-                payload = json.dumps({"tls_extension": bool(tls), "chain_length": len(chain)})
+                leaf_fingerprint = (
+                    x509.load_pem_x509_certificate(chain[0].encode("ascii"))
+                    .fingerprint(hashes.SHA256()).hex()
+                    if chain else None
+                )
+                payload = json.dumps({
+                    "tls_extension": bool(tls),
+                    "chain_length": len(chain),
+                    "client_leaf_sha256": leaf_fingerprint,
+                })
                 await send({"type": "http.response.start", "status": 200,
                             "headers": [(b"content-type", b"application/json")]})
                 await send({"type": "http.response.body", "body": payload.encode()})
@@ -158,7 +167,15 @@ class CapabilityTlsListenerTests(unittest.TestCase):
                 async with httpx.AsyncClient(verify=client_context, timeout=5) as client:
                     response = await client.get(f"https://{address}/")
                 self.assertEqual(response.status_code, 200)
-                self.assertEqual(response.json(), {"tls_extension": True, "chain_length": 1})
+                result = response.json()
+                self.assertTrue(result["tls_extension"])
+                # ASGI defines the first entry as the client leaf certificate.
+                # Additional chain entries can vary by TLS/OpenSSL platform.
+                self.assertGreaterEqual(result["chain_length"], 1)
+                self.assertEqual(
+                    result["client_leaf_sha256"],
+                    self.client_cert.fingerprint(hashes.SHA256()).hex(),
+                )
                 task_group.cancel_scope.cancel()
 
         anyio.run(test_server)
