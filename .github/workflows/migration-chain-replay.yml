@@ -1158,3 +1158,7 @@ jobs:
       - name: Verify Neon managed grantor role boundary
         run: |
           python tests/test_neon_managed_grantor_role_boundary.py
+
+      - name: Verify GitHub webhook inbox identity and state machine
+        run: |
+          python tests/test_github_webhook_inbox_postgres_integration.py
