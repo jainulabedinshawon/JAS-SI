@@ -56,10 +56,14 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                 cur.execute("CREATE ROLE neondb_owner NOLOGIN CREATEDB CREATEROLE")
             cur.execute("SELECT 1 FROM pg_roles WHERE rolname='cloud_admin'")
             if cur.fetchone() is None:
-                cur.execute("CREATE ROLE cloud_admin LOGIN NOSUPERUSER NOCREATEDB CREATEROLE")
-            # cloud_admin is created as a non-superuser above. Do not ALTER
-            # its role attributes here: hosted CI's bootstrap principal has
-            # CREATEROLE but is not a PostgreSQL superuser.
+                cur.execute("CREATE ROLE cloud_admin LOGIN SUPERUSER CREATEDB CREATEROLE")
+            else:
+                # Neon staging confirms cloud_admin is the managed superuser
+                # grantor. Reconcile a role left by earlier shared CI suites
+                # to that exact provider role model before creating grants.
+                cur.execute(
+                    "ALTER ROLE cloud_admin WITH LOGIN SUPERUSER CREATEDB CREATEROLE"
+                )
             cur.execute("ALTER SCHEMA public OWNER TO neondb_owner")
             cur.execute("SELECT pg_catalog.format('ALTER DATABASE %I OWNER TO neondb_owner', current_database())")
             cur.execute(cur.fetchone()[0])
@@ -110,17 +114,11 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                     f'GRANT "{managed_role}" TO cloud_admin '
                     "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
                 )
-            # Model the managed Neon grantor chain. cloud_admin delegates
-            # ADMIN OPTION on each protected owner role to neondb_owner.
-            # Keep this grantor edge: the migration guard explicitly permits
-            # this exact cloud_admin -> neondb_owner ADMIN-only membership
-            # alongside the narrowed neondb_owner SET membership. Revoking it
-            # would fail with dependent privileges and would not model Neon.
-            for owner_role in owner_roles:
-                cur.execute(
-                    f'GRANT "{owner_role}" TO cloud_admin '
-                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
-                )
+            # Neon staging catalog evidence shows cloud_admin is SUPERUSER
+            # and is the grantor of the owner-role ADMIN-only membership to
+            # neondb_owner. It is not itself a member of these protected roles.
+            # Model that provider boundary directly; adding cloud_admin as a
+            # member would create an extra edge rejected by the migration guard.
             cur.execute("SET SESSION AUTHORIZATION cloud_admin")
             for managed_role in platform_roles:
                 cur.execute(
