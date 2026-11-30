@@ -119,32 +119,22 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                     f'GRANT "{managed_role}" TO cloud_admin '
                     "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
                 )
-            # Neon staging catalog evidence shows cloud_admin is SUPERUSER
-            # and is the grantor of the owner-role ADMIN-only membership to
-            # neondb_owner. It is not itself a member of these protected roles.
-            # Model that provider boundary directly; adding cloud_admin as a
-            # member would create an extra edge rejected by the migration guard.
-            # SET ROLE changes current_user, which PostgreSQL records as the
-            # membership grantor. SET SESSION AUTHORIZATION alone left the
-            # bootstrap superuser as grantor in the CI catalog, unlike Neon.
-            cur.execute("SET ROLE cloud_admin")
-            cur.execute("SELECT current_user, session_user")
-            self_identity = cur.fetchone()
-            if self_identity[0] != "cloud_admin":
-                raise AssertionError(
-                    f"Expected cloud_admin as effective grantor, got {self_identity!r}"
-                )
+            # PostgreSQL records membership GRANTs issued by a superuser
+            # as granted by the bootstrap superuser, even after SET ROLE.
+            # GRANTED BY explicitly models Neon's observed cloud_admin grantor
+            # in this disposable CI fixture; it does not change production SQL.
             for managed_role in platform_roles:
                 cur.execute(
                     f'GRANT "{managed_role}" TO neondb_owner '
-                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
+                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE "
+                    "GRANTED BY cloud_admin"
                 )
             for owner_role in owner_roles:
                 cur.execute(
                     f'GRANT "{owner_role}" TO neondb_owner '
-                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
+                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE "
+                    "GRANTED BY cloud_admin"
                 )
-            cur.execute("RESET ROLE")
             cur.execute("SET SESSION AUTHORIZATION neondb_owner")
             # Build the same tenant/RLS foundation used by the customer
             # application before exercising its dedicated runtime role.
