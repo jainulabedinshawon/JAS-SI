@@ -503,6 +503,29 @@ class TestAtomicApiKeyProvisioning(unittest.TestCase):
                     cursor.fetchone(),
                     (False, False, False, False, False, False, False),
                 )
+                cursor.execute(
+                    """
+                    SELECT current_user, session_user,
+                           c.relrowsecurity, c.relforcerowsecurity,
+                           pg_has_role(current_user, c.relowner, 'MEMBER'),
+                           r.rolsuper, r.rolbypassrls
+                    FROM pg_catalog.pg_class c
+                    JOIN pg_catalog.pg_roles r ON r.rolname=current_user
+                    WHERE c.oid='public.jas_si_tenants'::regclass
+                    """
+                )
+                self.assertEqual(
+                    cursor.fetchone(),
+                    (
+                        "jas_si_provisioner",
+                        "jas_si_provisioner",
+                        True,
+                        False,
+                        False,
+                        False,
+                        False,
+                    ),
+                )
                 cursor.execute("SELECT count(*) FROM jas_si_tenants")
                 self.assertEqual(cursor.fetchone()[0], 0)
                 cursor.execute(
