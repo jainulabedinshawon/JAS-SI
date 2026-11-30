@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -41,9 +42,14 @@ class AgentHostHealthServer:
         self,
         state: AgentHostHealthState,
         *,
-        host: str = "0.0.0.0",
+        host: str | None = None,
         port: int = 8000,
     ) -> None:
+        if host is None:
+            host = os.environ.get("JAS_SI_AGENT_HEALTH_BIND_HOST", "0.0.0.0").strip()
+        invalid_host_chars = ("/", chr(92), chr(13), chr(10))
+        if not isinstance(host, str) or not host or any(char in host for char in invalid_host_chars):
+            raise ValueError("health bind host is invalid")
         if not 1 <= port <= 65535:
             raise ValueError("health port must be between 1 and 65535")
         self._state = state
@@ -67,7 +73,7 @@ class AgentHostHealthServer:
                 self.end_headers()
                 self.wfile.write(body)
 
-            def log_message(self, _format: str, *_args) -> None:
+            def log_message(self, _format, *_args) -> None:
                 # Do not emit request data from a public-facing HTTP handler.
                 return
 
