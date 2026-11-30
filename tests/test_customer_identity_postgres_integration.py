@@ -468,7 +468,7 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                            AND tablename='jas_si_tenants'
                            AND policyname='jas_si_tenants_customer_identity_owner_lock'
                            AND cmd='UPDATE'
-                           AND roles @> ARRAY[owner]::name[]
+                           AND roles @> ARRAY['jas_si_customer_identity_owner']::name[]
                     )
                 """,
                 (owner, owner, owner, owner),
