@@ -75,11 +75,15 @@ class TestAtomicApiKeyProvisioning(unittest.TestCase):
                 if cursor.fetchone() is None:
                     cursor.execute(
                         "CREATE ROLE jas_si_provisioner LOGIN "
+                        "NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE "
+                        "NOREPLICATION NOINHERIT "
                         "PASSWORD 'test-only-provisioner-password'"
                     )
                 else:
                     cursor.execute(
                         "ALTER ROLE jas_si_provisioner LOGIN "
+                        "NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE "
+                        "NOREPLICATION NOINHERIT "
                         "PASSWORD 'test-only-provisioner-password'"
                     )
                 cursor.execute(
@@ -483,7 +487,8 @@ class TestAtomicApiKeyProvisioning(unittest.TestCase):
             with connection.cursor() as cursor:
                 cursor.execute(
                     """
-                    SELECT r.rolsuper, r.rolbypassrls, r.rolinherit,
+                    SELECT r.rolsuper, r.rolbypassrls, r.rolcreatedb,
+                           r.rolcreaterole, r.rolreplication, r.rolinherit,
                            EXISTS (
                                SELECT 1 FROM pg_catalog.pg_class c
                                WHERE c.relname='jas_si_tenants'
@@ -491,10 +496,13 @@ class TestAtomicApiKeyProvisioning(unittest.TestCase):
                                  AND c.relowner=r.oid
                            )
                     FROM pg_catalog.pg_roles r
-                    WHERE r.rolname=current_user
+                    WHERE r.rolname='jas_si_provisioner'
                     """
                 )
-                self.assertEqual(cursor.fetchone(), (False, False, False, False))
+                self.assertEqual(
+                    cursor.fetchone(),
+                    (False, False, False, False, False, False, False),
+                )
                 cursor.execute("SELECT count(*) FROM jas_si_tenants")
                 self.assertEqual(cursor.fetchone()[0], 0)
                 cursor.execute(
