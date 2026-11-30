@@ -26,26 +26,35 @@ DECLARE
     target_table regclass;
     column_list text;
 BEGIN
-    FOREACH target_table IN ARRAY ARRAY[
-        'public.jas_si_api_keys'::regclass,
-        'public.jas_si_api_key_provisioning_runs'::regclass
-    ]
-    LOOP
-        SELECT string_agg(format('%I', attname), ', ' ORDER BY attnum)
-          INTO column_list
-          FROM pg_catalog.pg_attribute
-         WHERE attrelid = target_table
-           AND attnum > 0
-           AND NOT attisdropped;
+    target_table := 'public.jas_si_api_keys'::regclass;
+    SELECT string_agg(format('%I', attname), ', ' ORDER BY attnum)
+      INTO column_list
+      FROM pg_catalog.pg_attribute
+     WHERE attrelid = target_table
+       AND attnum > 0
+       AND NOT attisdropped;
+    IF column_list IS NOT NULL THEN
+        EXECUTE format(
+            'REVOKE SELECT (%1$s), UPDATE (%1$s) ON TABLE %2$s FROM jas_si_provisioner',
+            column_list,
+            target_table
+        );
+    END IF;
 
-        IF column_list IS NOT NULL THEN
-            EXECUTE format(
-                'REVOKE SELECT (%1$s), UPDATE (%1$s) ON TABLE %2$s FROM jas_si_provisioner',
-                column_list,
-                target_table
-            );
-        END IF;
-    END LOOP;
+    target_table := 'public.jas_si_api_key_provisioning_runs'::regclass;
+    SELECT string_agg(format('%I', attname), ', ' ORDER BY attnum)
+      INTO column_list
+      FROM pg_catalog.pg_attribute
+     WHERE attrelid = target_table
+       AND attnum > 0
+       AND NOT attisdropped;
+    IF column_list IS NOT NULL THEN
+        EXECUTE format(
+            'REVOKE SELECT (%1$s) ON TABLE %2$s FROM jas_si_provisioner',
+            column_list,
+            target_table
+        );
+    END IF;
 END
 $$;
 
