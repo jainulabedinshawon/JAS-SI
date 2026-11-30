@@ -37,12 +37,13 @@ CREATE POLICY jas_si_provisioner_api_key_insert
     TO jas_si_provisioner
     WITH CHECK (true);
 
+-- Provisioning code appends idempotency rows but never reads them.
+-- Remove the legacy broad SELECT grant from migration 006 so a compromised
+-- provisioner cannot enumerate run IDs, key IDs, or tenant IDs across tenants.
 DROP POLICY IF EXISTS jas_si_provisioner_run_select
     ON public.jas_si_api_key_provisioning_runs;
-CREATE POLICY jas_si_provisioner_run_select
-    ON public.jas_si_api_key_provisioning_runs FOR SELECT
-    TO jas_si_provisioner
-    USING (true);
+REVOKE SELECT ON public.jas_si_api_key_provisioning_runs
+    FROM jas_si_provisioner;
 
 DROP POLICY IF EXISTS jas_si_provisioner_run_insert
     ON public.jas_si_api_key_provisioning_runs;
