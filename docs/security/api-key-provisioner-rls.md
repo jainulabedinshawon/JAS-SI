@@ -39,7 +39,7 @@ A dedicated PostgreSQL integration test creates a deliberately drifted LOGIN+INH
 ### Deployment state
 
 - Code: **IMPLEMENTED on PR #186; not merged**.
-- Automated verification: **INITIAL RUN FAILED on a test assertion** because API-key INSERT is column-scoped, not table-level. The assertion was corrected on the current PR head; the corrected exact-head run is pending.
+- Automated verification: **TESTED on exact head `61195df08631b8aa0bf7cbba0365aad418d70b48`** — dedicated PostgreSQL 16 role/ACL/idempotency test passed; canonical clean migration replay and its existing role/inbox assertions passed. Other PR checks were still running at the time of this update.
 - Neon Staging: **NOT APPLIED**.
 - Neon Production: **NOT MODIFIED**.
 - Live tenant isolation and application issuance flow: **NOT VERIFIED after repair**.
