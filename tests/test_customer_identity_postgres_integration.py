@@ -102,11 +102,11 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                     "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
                 )
             cur.execute("RESET SESSION AUTHORIZATION")
-            # Model Neon role provenance: cloud_admin receives ADMIN-only
-            # grant authority, then grants the same ADMIN-only membership to
-            # neondb_owner. The migration narrows neondb_owner to SET-only.
-            # Create roles as the bootstrap principal so PostgreSQL does not
-            # implicitly make neondb_owner a member merely by creating them.
+            # PostgreSQL automatically grants a newly created role to its
+            # creator with ADMIN OPTION. Remove that bootstrap self-membership
+            # before reproducing Neon provenance: cloud_admin is the grantor,
+            # while neondb_owner receives ADMIN-only authority that the
+            # migration subsequently narrows to SET-only membership.
             owner_roles = ["jas_si_customer_identity_owner","jas_si_customer_key_owner","jas_si_api_key_auth_owner","jas_si_audit_writer_owner","jas_si_customer_rate_limit_owner"]
             for owner_role in owner_roles:
                 cur.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=%s", (owner_role,))
@@ -115,12 +115,9 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                         f'CREATE ROLE "{owner_role}" NOLOGIN NOSUPERUSER NOCREATEDB '
                         "NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT"
                     )
-                cur.execute(
-                    f'GRANT "{owner_role}" TO cloud_admin '
-                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
-                )
             cur.execute("SET SESSION AUTHORIZATION cloud_admin")
             for owner_role in owner_roles:
+                cur.execute(f'REVOKE "{owner_role}" FROM cloud_admin')
                 cur.execute(
                     f'GRANT "{owner_role}" TO neondb_owner '
                     "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
