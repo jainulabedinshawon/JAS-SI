@@ -52,5 +52,3 @@ CREATE POLICY jas_si_provisioner_run_insert
     TO jas_si_provisioner
     WITH CHECK (true);
 
-GRANT SELECT ON public.jas_si_api_key_provisioning_runs
-    TO jas_si_provisioner;
