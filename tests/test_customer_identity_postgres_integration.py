@@ -119,15 +119,11 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                     f'GRANT "{managed_role}" TO cloud_admin '
                     "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
                 )
-            # GRANTED BY cloud_admin is valid only when cloud_admin itself
-            # holds ADMIN OPTION on each protected owner role. The bootstrap
-            # superuser establishes that prerequisite in this disposable CI
-            # fixture, matching the managed grantor chain checked by migration.
-            for owner_role in owner_roles:
-                cur.execute(
-                    f'GRANT "{owner_role}" TO cloud_admin '
-                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
-                )
+            # cloud_admin is the PostgreSQL 16 bootstrap superuser in every
+            # integration workflow using this fixture. It can issue GRANTED BY
+            # cloud_admin without a self-membership grant. Do not make
+            # cloud_admin a member of protected owner roles: the production
+            # migration intentionally rejects every member except neondb_owner.
             # PostgreSQL records membership GRANTs issued by a superuser
             # as granted by the bootstrap superuser, even after SET ROLE.
             # GRANTED BY explicitly models Neon's observed cloud_admin grantor
