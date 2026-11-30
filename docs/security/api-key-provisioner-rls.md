@@ -45,3 +45,13 @@ A dedicated PostgreSQL integration test creates a deliberately drifted LOGIN+INH
 - Live tenant isolation and application issuance flow: **NOT VERIFIED after repair**.
 
 This forward-repair status does not supersede or claim completion of the tenant-RLS implementation above.
+
+
+## Staging application and independent catalog verification
+
+- Applied the merged forward repair migration on Neon Staging branch `jas-si-staging` (`br-wandering-bonus-b32u1xg2`) only, using the Staging `neondb_owner` migration connection.
+- Independent post-application catalog query confirmed: `jas_si_provisioner` remains LOGIN-enabled and is now NOINHERIT.
+- API-key table: table/column SELECT and UPDATE are absent; INSERT remains.
+- Provisioning-run table: table/column SELECT is absent; INSERT remains.
+- Production branch `br-silent-moon-b3mwkv8u` was queried read-only after the Staging change. It remains at the pre-repair state (LOGIN+INHERIT; observed SELECT/UPDATE grants remain). **Production was not modified.**
+- This is **STAGING VERIFIED** for the provisioner role and ACL catalog boundary only. It does not establish end-to-end API-key issuance, tenant isolation under live application traffic, Agent Runtime readiness, or Production verification.
