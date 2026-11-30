@@ -133,6 +133,7 @@ jobs:
               "20261128_agent_task_verifier_claims.sql",
               "20261129_agent_runtime_default_acl_boundary.sql",
               "20261130_customer_tenant_active_guard_reassert.sql",
+              "20261130b_customer_identity_tenant_lock_acl_reassert.sql",
               "20261201_github_installation_binding.sql",
               "20261130a_general_runtime_default_acl_boundary.sql",
               "20261201_agent_task_verifier_inconclusive_lifecycle.sql",
@@ -251,6 +252,20 @@ jobs:
                               raise SystemExit(
                                   "Historical-order fixture is missing pre-existing task constraints"
                               )
+                      if replay == 2 and name == "20261130b_customer_identity_tenant_lock_acl_reassert.sql":
+                          # Recreate the observed Staging drift after the legacy
+                          # identity migration has run; the focused reassertion
+                          # must restore only the missing lock ACL/policy.
+                          cur.execute(
+                              "DROP POLICY IF EXISTS jas_si_tenants_customer_identity_owner_lock "
+                              "ON public.jas_si_tenants"
+                          )
+                          cur.execute(
+                              "REVOKE UPDATE (provisioning_lock_version) "
+                              "ON TABLE public.jas_si_tenants "
+                              "FROM jas_si_customer_identity_owner"
+                          )
+                          print("Seeded customer tenant-lock policy/column-grant drift")
                       cur.execute(path.read_text(encoding="utf-8"))
                       if name == "20261203_agent_task_human_review_queue.sql":
                           if pre_human_review_task_catalog is None:
@@ -303,6 +318,37 @@ jobs:
                       cur.execute("RESET ROLE")
                       print("Seeded unsafe human-review column ACLs for idempotent replay test")
               cur.execute("RESET SESSION AUTHORIZATION")
+              cur.execute("""
+                  SELECT
+                    NOT EXISTS (
+                      SELECT 1 FROM pg_catalog.pg_policies
+                       WHERE schemaname='public'
+                         AND tablename='jas_si_tenants'
+                         AND policyname='jas_si_tenants_customer_identity_owner_lock'
+                         AND cmd='UPDATE'
+                         AND roles @> ARRAY['jas_si_customer_identity_owner']::name[]
+                    )
+                    OR NOT pg_catalog.has_column_privilege(
+                      'jas_si_customer_identity_owner','public.jas_si_tenants',
+                      'tenant_id','SELECT')
+                    OR NOT pg_catalog.has_column_privilege(
+                      'jas_si_customer_identity_owner','public.jas_si_tenants',
+                      'status','SELECT')
+                    OR NOT pg_catalog.has_column_privilege(
+                      'jas_si_customer_identity_owner','public.jas_si_tenants',
+                      'provisioning_lock_version','UPDATE')
+                    OR pg_catalog.has_column_privilege(
+                      'jas_si_customer_identity_owner','public.jas_si_tenants',
+                      'status','UPDATE')
+              """)
+              if cur.fetchone()[0]:
+                  raise SystemExit("Customer tenant row-lock ACL/policy drift was not repaired narrowly")
+              cur.execute("SET ROLE jas_si_customer_identity_owner")
+              cur.execute("SELECT tenant_id FROM public.jas_si_tenants WHERE false FOR SHARE")
+              if cur.fetchall():
+                  raise SystemExit("Empty tenant row-lock probe unexpectedly returned rows")
+              cur.execute("RESET ROLE")
+              print("Verified customer identity tenant row-lock policy and narrow ACL after drift replay")
               cur.execute("""
                   SELECT
                     pg_catalog.has_any_column_privilege('jas_si_runtime',
