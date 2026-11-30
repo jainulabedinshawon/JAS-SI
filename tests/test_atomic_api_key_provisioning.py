@@ -478,23 +478,26 @@ class TestAtomicApiKeyProvisioning(unittest.TestCase):
                     self.assertFalse(cursor.fetchone()[0])
 
     def test_provisioner_rls_fails_closed_without_tenant_context(self):
-        with psycopg.connect(self.dsn) as connection:
+        tenant_id = self._tenant()
+        other_tenant_id = self._tenant()
+        with psycopg.connect(self.provisioner_dsn) as connection:
             with connection.cursor() as cursor:
-                cursor.execute(
-                    "SELECT set_config('role', 'jas_si_provisioner', true)"
-                )
                 cursor.execute("SELECT count(*) FROM jas_si_tenants")
                 self.assertEqual(cursor.fetchone()[0], 0)
                 cursor.execute("SELECT count(*) FROM jas_si_api_keys")
                 self.assertEqual(cursor.fetchone()[0], 0)
                 cursor.execute(
                     "SELECT set_config('jas_si.tenant_id', %s, true)",
-                    (str(uuid.uuid4()),),
+                    (str(tenant_id),),
                 )
-                cursor.execute("SELECT count(*) FROM jas_si_tenants")
-                self.assertEqual(cursor.fetchone()[0], 0)
-                cursor.execute("SELECT count(*) FROM jas_si_api_keys")
-                self.assertEqual(cursor.fetchone()[0], 0)
+                cursor.execute("SELECT tenant_id FROM jas_si_tenants")
+                self.assertEqual(cursor.fetchall(), [(tenant_id,)])
+                cursor.execute(
+                    "SELECT set_config('jas_si.tenant_id', %s, true)",
+                    (str(other_tenant_id),),
+                )
+                cursor.execute("SELECT tenant_id FROM jas_si_tenants")
+                self.assertEqual(cursor.fetchall(), [(other_tenant_id,)])
 
     def test_provisioner_role_executes_real_atomic_issue(self):
         tenant_id = self._tenant()
