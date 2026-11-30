@@ -137,6 +137,7 @@ jobs:
               "20261201_github_installation_binding.sql",
               "20261202_github_webhook_inbox.sql",
               "20261203_api_key_provisioner_rls_policies.sql",
+              "20261204_api_key_provisioner_role_acl_reassert.sql",
               "20261130a_general_runtime_default_acl_boundary.sql",
               "20261201_agent_task_verifier_inconclusive_lifecycle.sql",
               # Historical-order regression: the GitHub capability migrations may
@@ -197,8 +198,7 @@ jobs:
               owner_roles = ["jas_si_customer_identity_owner","jas_si_customer_key_owner","jas_si_audit_writer_owner","jas_si_customer_rate_limit_owner","jas_si_agent_review_audit_owner"]
               for owner_role in owner_roles:
                   cur.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=%s", (owner_role,))
-                  if cur.fetchone() is None:
-                      cur.execute(
+                  if cur.fetchone() is None:                      cur.execute(
                           f'CREATE ROLE "{owner_role}" NOLOGIN NOSUPERUSER NOCREATEDB '
                           "NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT"
                       )
@@ -397,8 +397,7 @@ jobs:
               # any environment migration is considered safe to apply.
               cur.execute("""
                   SELECT
-                    NOT EXISTS (
-                      SELECT 1 FROM pg_catalog.pg_roles
+                    NOT EXISTS (                      SELECT 1 FROM pg_catalog.pg_roles
                        WHERE rolname='jas_si_customer_rate_limit_owner'
                          AND NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb
                          AND NOT rolcreaterole AND NOT rolreplication
@@ -597,8 +596,7 @@ jobs:
                              WHERE acl.grantee=0 AND acl.privilege_type='EXECUTE'
                            )
                          )
-                    )
-              """)
+                    )              """)
               if cur.fetchone()[0]:
                   raise SystemExit("Worker lifecycle role/routine boundary is not least-privilege")
               cur.execute("""
@@ -797,8 +795,7 @@ jobs:
               # The task-scoped Broker migration deliberately removes the
               # legacy unscoped resolver from Worker and Verifier. Verify the
               # new least-privilege contract here; the dedicated Broker
-              # PostgreSQL integration workflow exercises valid task lookups.
-              for capability_role in ("jas_si_agent_worker","jas_si_agent_verifier"):
+              # PostgreSQL integration workflow exercises valid task lookups.              for capability_role in ("jas_si_agent_worker","jas_si_agent_verifier"):
                   if cur.execute(
                       "SELECT pg_catalog.has_function_privilege(%s,"
                       "'public.jas_si_github_installation_binding_resolve(uuid,text)',"
@@ -997,8 +994,7 @@ jobs:
 
               # Cross-tenant task IDs must resolve to no record, not disclose state.
               cur.execute(
-                  """SELECT * FROM public.jas_si_agent_task_human_review_decide(
-                       %s,%s,%s,%s,%s,%s)""",
+                  """SELECT * FROM public.jas_si_agent_task_human_review_decide(                       %s,%s,%s,%s,%s,%s)""",
                   (
                       review_task_id,uuid4(),review_reviewer_id,
                       "close_unverified","OWNER_CONFIRMED","review-cross-tenant",
