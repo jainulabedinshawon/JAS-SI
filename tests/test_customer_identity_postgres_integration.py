@@ -115,13 +115,22 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                         f'CREATE ROLE "{owner_role}" NOLOGIN NOSUPERUSER NOCREATEDB '
                         "NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT"
                     )
+            # Bootstrap authority grants cloud_admin temporary ADMIN OPTION;
+            # cloud_admin then creates the intended Neon-style membership and
+            # removes its own temporary membership, leaving cloud_admin as the
+            # grantor of neondb_owner's ADMIN-only membership.
+            for owner_role in owner_roles:
+                cur.execute(
+                    f'GRANT "{owner_role}" TO cloud_admin '
+                    "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
+                )
             cur.execute("SET SESSION AUTHORIZATION cloud_admin")
             for owner_role in owner_roles:
-                cur.execute(f'REVOKE "{owner_role}" FROM cloud_admin')
                 cur.execute(
                     f'GRANT "{owner_role}" TO neondb_owner '
                     "WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
                 )
+                cur.execute(f'REVOKE "{owner_role}" FROM cloud_admin')
             cur.execute("RESET SESSION AUTHORIZATION")
             cur.execute("SET SESSION AUTHORIZATION neondb_owner")
             # Build the same tenant/RLS foundation used by the customer
