@@ -106,7 +106,10 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
             # migration guard: the protected owner role is granted only to
             # neondb_owner with SET OPTION (no ADMIN or INHERIT). Keep the
             # bootstrap creator out of the owner role's membership graph.
-            owner_roles = ["jas_si_customer_identity_owner","jas_si_customer_key_owner","jas_si_api_key_auth_owner","jas_si_audit_writer_owner","jas_si_customer_rate_limit_owner"]
+            # The identity migration must create its own owner role while running as neondb_owner.
+            # Pre-creating it as the bootstrap principal removes neondb_owner's
+            # ADMIN OPTION and makes the migration's guarded self-membership GRANT fail.
+            owner_roles = ["jas_si_customer_key_owner","jas_si_api_key_auth_owner","jas_si_audit_writer_owner","jas_si_customer_rate_limit_owner"]
             for owner_role in owner_roles:
                 cur.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=%s", (owner_role,))
                 if cur.fetchone() is None:
