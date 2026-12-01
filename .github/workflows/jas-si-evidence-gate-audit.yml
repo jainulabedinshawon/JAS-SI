@@ -46,7 +46,7 @@ jobs:
           python benchmarks/jas-si-v0.1/gates/build_evidence_reference_coverage.py
 
       - name: Upload evidence reference coverage report
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: jas-si-evidence-reference-coverage
           path: |
@@ -75,21 +75,21 @@ jobs:
           python benchmarks/jas-si-v0.1/gates/build_human_review_checklist.py
 
       - name: Upload human review checklist
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: jas-si-human-review-checklist
           path: benchmarks/jas-si-v0.1/gates/human_review_checklist.md
           if-no-files-found: error
           
       - name: Upload human evidence review packets
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: jas-si-human-evidence-review-packets
           path: benchmarks/jas-si-v0.1/gates/evidence_review_packets.json
           if-no-files-found: error
 
       - name: Upload evidence inventory
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: jas-si-evidence-inventory
           path: benchmarks/jas-si-v0.1/gates/evidence_inventory.json
@@ -118,7 +118,7 @@ jobs:
           PY
 
       - name: Upload evidence audit report
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: jas-si-evidence-gate-audit
           path: benchmarks/jas-si-v0.1/gates/audit_result.json
