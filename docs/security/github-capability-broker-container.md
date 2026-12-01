@@ -61,7 +61,8 @@ appropriate for this isolated service.
 
 - Docker image build plus `pip check`: package/build verification.
 - CI starts the image without TLS material and asserts that startup fails closed.
-- Successful mTLS handshake: not established by this packaging change.
+- CI exercises the actual TLS listener entrypoint over loopback sockets with ephemeral certificates: trusted client succeeds; missing and untrusted client certificates are rejected.
+- Cloud-hosted mTLS connectivity, mounted production certificates, Broker database authorization, and Worker/Verifier end-to-end execution remain unverified.
 - Broker database authorization and task-scoped GitHub reads: not verified here.
 - Render service deployment: not performed; no paid compute is activated.
 
