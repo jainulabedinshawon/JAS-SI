@@ -18,7 +18,7 @@ one-shot diagnostic execution path. It is not a persistent Agent Runtime host.
 
 ## Failure-stage output
 
-The runner reports only a fixed stage identifier. It never prints exception
+The runner reports only a fixed stage identifier. Connection failures are classified locally into safe categories (missing/invalid DSN, TLS policy, authentication, TLS, DNS, timeout, network, other connection failure, or branch mismatch). Raw driver messages are never printed. It never prints exception
 messages, tracebacks, DSNs, SQL parameters, repository contents, or credential
 material.
 
@@ -26,8 +26,16 @@ material.
 | --- | --- |
 | `broker_guard` | Broker was not disabled |
 | `forbidden_credentials_guard` | A forbidden private key or Broker credential was present |
-| `worker_staging_connection` | Worker DSN connection/TLS/branch identity preflight failed |
-| `verifier_staging_connection` | Verifier DSN connection/TLS/branch identity preflight failed |
+| `worker_staging_connection_dsn_missing` / `verifier_staging_connection_dsn_missing` | Required DSN is empty |
+| `worker_staging_connection_dsn_invalid` / `verifier_staging_connection_dsn_invalid` | DSN syntax could not be parsed |
+| `worker_staging_connection_tls_policy` / `verifier_staging_connection_tls_policy` | DSN does not request `sslmode=verify-full` |
+| `worker_staging_connection_authentication` / `verifier_staging_connection_authentication` | PostgreSQL rejected authentication |
+| `worker_staging_connection_tls` / `verifier_staging_connection_tls` | TLS or certificate validation failed |
+| `worker_staging_connection_dns` / `verifier_staging_connection_dns` | Hostname resolution failed |
+| `worker_staging_connection_timeout` / `verifier_staging_connection_timeout` | Connection timed out |
+| `worker_staging_connection_network` / `verifier_staging_connection_network` | Network or transport connection failed |
+| `worker_staging_connection_connect_failed` / `verifier_staging_connection_connect_failed` | Other connection failure |
+| `worker_staging_connection_branch_mismatch` / `verifier_staging_connection_branch_mismatch` | Connected endpoint did not prove the exact Staging branch |
 | `runtime_imports` | Worker/Verifier runtime modules could not be imported |
 | `worker_database_acl_preflight` | Worker login, role, routine, or table-isolation preflight failed |
 | `verifier_database_acl_preflight` | Verifier login, role, routine, or table-isolation preflight failed |
