@@ -134,3 +134,28 @@ Branch: `br-wandering-bonus-b32u1xg2` in project `odd-violet-93299575`.
 - Production: unchanged by this recheck.
 
 The Broker must remain disabled until secure Staging credential delivery, private mTLS deployment, populated workload identity pins, and a real independently verified task lifecycle are demonstrated.
+
+
+## Cloudflare runtime alternative assessment (2026-12-01)
+
+Cloudflare was checked as a potential lower-cost alternative to Render for the isolated Agent Runtime.
+
+### Live account inventory (read-only)
+
+- The connected Cloudflare account currently has one Worker script named `jas-si-staging-check`, created 2026-11-29.
+- Its script settings show no bindings, no attached secrets, and a single dashboard-template deployment. It is not a JAS-SI Broker, Worker, or Verifier runtime.
+- The account currently has zero Cloudflare Tunnels.
+- No Cloudflare resource was created, changed, or deployed during this assessment.
+
+### Product and security fit
+
+- Cloudflare Containers can run the existing Python container images and scale instances to zero, but the current published pricing has no Containers usage on Workers Free. Containers are included in Workers Paid, starting at USD $5/month, with included monthly memory/CPU/disk allowances and metered usage thereafter. See [Cloudflare Containers pricing](https://developers.cloudflare.com/containers/platform/pricing/) and [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/).
+- Workers VPC is currently documented as free during its open beta, and supports private TCP services including PostgreSQL. Its November 2026 release supports custom CA verification and mTLS client certificates for TCP VPC services. See [Workers VPC pricing](https://developers.cloudflare.com/workers-vpc/platform/pricing/), [VPC Services](https://developers.cloudflare.com/workers-vpc/configuration/vpc-services/), and [mTLS announcement](https://developers.cloudflare.com/changelog/post/2026-11-18-custom-ca-mtls/).
+- Workers VPC does not provide the missing always-on Broker host by itself. A Cloudflare Tunnel requires a reachable origin connector; the live account has no Tunnel and no existing Broker host. Deploying the current Python Broker container through Cloudflare Containers would require the Workers Paid plan and incur usage charges.
+- Rewriting Broker/Worker/Verifier as edge Workers would be a separate architecture and implementation project, not a drop-in deployment of the existing Python supervisors. It is not justified without a measured compatibility and security design.
+
+### Decision
+
+Cloudflare is **not a zero-cost drop-in runtime** for the current architecture. Do not create a Tunnel, Container, paid Workers plan, or any other billable resource without specific approval. Keep the existing Python Broker/Worker/Verifier architecture and its authorization, independent-verification, and workload-isolation boundaries unchanged.
+
+The least-cost supported path remains unresolved. Runtime status stays NOT DEPLOYED / NOT STAGING VERIFIED / NOT PRODUCTION VERIFIED.
