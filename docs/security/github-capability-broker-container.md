@@ -25,10 +25,12 @@ silently upgrading or downgrading the base runtime's shared dependencies.
 Hashes are required for both installation steps.
 
 `requirements-broker-asgi.in` records the direct optional dependency
-(`anycorn==0.20.1`). The committed Broker-only lock is a split of the
-Broker dependency resolution with shared packages owned by the canonical
-application lock. The Docker build's `pip check` is the compatibility gate;
-a successful image build is still not a live service verification.
+(`anycorn==0.20.1`), and `requirements-broker-asgi.lock.txt` preserves the
+complete hash-locked Broker resolution. CI verifies that the Broker-only lock
+contains exactly the packages absent from the canonical application lock and
+that each retained version and hash matches the full Broker resolution. The
+Docker build's `pip check` is the compatibility gate; a successful image
+build is still not a live service verification.
 
 ## Runtime contract
 
