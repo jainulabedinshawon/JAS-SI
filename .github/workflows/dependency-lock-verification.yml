@@ -77,7 +77,7 @@ jobs:
               result = {}
               i = 0
               while i < len(lines):
-                  match = re.match(r"^([A-Za-z0-9_.-]+)==([^\\s\\\\]+)", lines[i])
+                  match = re.match(r"^([A-Za-z0-9_.-]+)==([^\s\\]+)", lines[i])
                   if not match:
                       i += 1
                       continue
