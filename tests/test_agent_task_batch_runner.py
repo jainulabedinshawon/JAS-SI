@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from jas_si_agent.agent_task_batch_runner import (
     _BatchStageError,
+    _connection_failure_stage,
     _EXPECTED_STAGING_BRANCH_ID,
     _run_stage,
     verify_neon_staging_dsn,
@@ -79,6 +80,33 @@ class StagingDsnGuardTests(unittest.TestCase):
 
 
 class SafeFailureStageTests(unittest.TestCase):
+
+    def test_classifies_authentication_failure_without_leaking_details(self):
+        class DriverError(Exception):
+            sqlstate = "28P01"
+
+        exc = DriverError("password=super-secret")
+        stage = _connection_failure_stage(exc, "worker_staging_connection")
+        self.assertEqual(stage, "worker_staging_connection_authentication")
+        self.assertNotIn("super-secret", stage)
+
+    def test_classifies_tls_failure_without_leaking_details(self):
+        exc = RuntimeError("certificate verify failed: private-path")
+        stage = _connection_failure_stage(exc, "worker_staging_connection")
+        self.assertEqual(stage, "worker_staging_connection_tls")
+        self.assertNotIn("private-path", stage)
+
+    def test_classifies_timeout_without_leaking_details(self):
+        exc = TimeoutError("connection timed out to private-host")
+        stage = _connection_failure_stage(exc, "worker_staging_connection")
+        self.assertEqual(stage, "worker_staging_connection_timeout")
+        self.assertNotIn("private-host", stage)
+
+    def test_missing_dsn_reports_fixed_stage(self):
+        with self.assertRaises(_BatchStageError) as caught:
+            verify_neon_staging_dsn("", stage_prefix="worker_staging_connection")
+        self.assertEqual(caught.exception.stage, "worker_staging_connection_dsn_missing")
+
     def test_stage_error_does_not_include_underlying_exception(self):
         secret_marker = "postgresql://private-user:super-secret@host/db"
 
