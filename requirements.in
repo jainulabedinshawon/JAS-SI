@@ -1,5 +1,6 @@
-fastapi
-uvicorn
-httpx
-psycopg[binary]
-cryptography==50.0.0
+fastapi==0.162.5
+pydantic==2.14.4
+uvicorn==0.54.0
+httpx==0.29.0
+psycopg[binary]==3.3.9
+cryptography==50.0.2
