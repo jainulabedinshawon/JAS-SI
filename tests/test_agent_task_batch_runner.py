@@ -6,7 +6,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from jas_si_agent.agent_task_batch_runner import (
+    _BatchStageError,
     _EXPECTED_STAGING_BRANCH_ID,
+    _run_stage,
     verify_neon_staging_dsn,
 )
 
@@ -74,6 +76,24 @@ class StagingDsnGuardTests(unittest.TestCase):
     def test_rejects_a_different_branch(self):
         with self.assertRaisesRegex(RuntimeError, "not the authorized Neon Staging branch"):
             self._run_with_branch("br-silent-moon-b3mwkv8u")
+
+
+class SafeFailureStageTests(unittest.TestCase):
+    def test_stage_error_does_not_include_underlying_exception(self):
+        secret_marker = "postgresql://private-user:super-secret@host/db"
+
+        def fail():
+            raise RuntimeError(secret_marker)
+
+        with self.assertRaises(_BatchStageError) as caught:
+            _run_stage("worker_staging_connection", fail)
+
+        self.assertEqual(caught.exception.stage, "worker_staging_connection")
+        self.assertNotIn(secret_marker, str(caught.exception))
+        self.assertIsNone(caught.exception.__cause__)
+
+    def test_successful_stage_returns_operation_result(self):
+        self.assertEqual(_run_stage("worker_run_once", lambda: "idle"), "idle")
 
 
 if __name__ == "__main__":

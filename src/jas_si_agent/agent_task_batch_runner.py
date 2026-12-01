@@ -4,6 +4,9 @@ This runner executes at most one read-only repository task and one independent
 verification batch per manual workflow dispatch. It is not a persistent host.
 It fails closed unless both dedicated DB connections prove the exact Neon
 Staging branch at runtime.
+
+Failure output intentionally contains only a fixed stage identifier. Driver,
+provider, and repository exceptions may contain credentials or customer data.
 """
 from __future__ import annotations
 
@@ -14,6 +17,24 @@ from uuid import UUID
 _EXPECTED_STAGING_BRANCH_ID = "br-wandering-bonus-b32u1xg2"
 _WORKER_ID = UUID("4d3a3f54-6f43-4f86-9c91-6d4a9f7e20b1")
 _COLLECTOR_ID = "jas-si-staging-github-actions-verifier-v1"
+
+
+class _BatchStageError(RuntimeError):
+    """Safe, fixed stage identifier; never carries the underlying exception."""
+
+    def __init__(self, stage: str):
+        self.stage = stage
+        super().__init__(stage)
+
+
+def _run_stage(stage: str, operation):
+    """Run one operation and replace all exception details with a safe stage."""
+    try:
+        return operation()
+    except _BatchStageError:
+        raise
+    except Exception:
+        raise _BatchStageError(stage) from None
 
 
 class _PublicRepositoryOnlyProvider:
@@ -53,7 +74,7 @@ def verify_neon_staging_dsn(dsn: str) -> None:
 def run_batch() -> dict[str, object]:
     """Run bounded Worker then Verifier passes after both DB identities pass."""
     if os.environ.get("JAS_SI_GITHUB_CAPABILITY_BROKER_ENABLED", "false").strip().lower() != "false":
-        raise RuntimeError("This public-repository-only runner cannot enable the GitHub Broker")
+        raise _BatchStageError("broker_guard")
 
     # Signing keys and Broker credentials must never enter this runner.
     forbidden_secrets = (
@@ -64,59 +85,83 @@ def run_batch() -> dict[str, object]:
         "JAS_SI_CAPABILITY_TLS_CLIENT_CA",
     )
     if any(os.environ.get(name, "").strip() for name in forbidden_secrets):
-        raise RuntimeError("Private GitHub App or Broker credentials are not permitted in this runner")
+        raise _BatchStageError("forbidden_credentials_guard")
 
     worker_dsn = os.environ.get("JAS_SI_AGENT_WORKER_DSN", "").strip()
     verifier_dsn = os.environ.get("JAS_SI_AGENT_VERIFIER_DSN", "").strip()
 
     # Both connections must prove the exact same Staging branch before either
     # process is allowed to claim or mutate a task lifecycle record.
-    verify_neon_staging_dsn(worker_dsn)
-    verify_neon_staging_dsn(verifier_dsn)
+    _run_stage("worker_staging_connection", lambda: verify_neon_staging_dsn(worker_dsn))
+    _run_stage("verifier_staging_connection", lambda: verify_neon_staging_dsn(verifier_dsn))
 
-    from jas_si_agent.agent_task_host_preflight import verify_agent_host_database_access
-    from jas_si_agent.agent_task_worker_runtime import build_github_repository_worker
-    from jas_si_agent.agent_task_verifier import build_github_repository_verifier
+    def import_runtime():
+        from jas_si_agent.agent_task_host_preflight import verify_agent_host_database_access
+        from jas_si_agent.agent_task_worker_runtime import build_github_repository_worker
+        from jas_si_agent.agent_task_verifier import build_github_repository_verifier
+        return (
+            verify_agent_host_database_access,
+            build_github_repository_worker,
+            build_github_repository_verifier,
+        )
 
-    verify_agent_host_database_access(
-        worker_dsn,
-        capability_role="jas_si_agent_worker",
-        expected_login="jas_si_agent_worker_login",
-        required_functions=(
-            "public.jas_si_agent_task_claim(uuid,integer)",
-            "public.jas_si_agent_task_renew(uuid,uuid,bigint,integer)",
-            "public.jas_si_agent_task_ack_cancel(uuid,uuid,bigint)",
-            "public.jas_si_agent_task_report(uuid,uuid,bigint,jsonb)",
-            "public.jas_si_agent_task_fail(uuid,uuid,bigint,text,integer)",
+    (
+        verify_agent_host_database_access,
+        build_github_repository_worker,
+        build_github_repository_verifier,
+    ) = _run_stage("runtime_imports", import_runtime)
+
+    _run_stage(
+        "worker_database_acl_preflight",
+        lambda: verify_agent_host_database_access(
+            worker_dsn,
+            capability_role="jas_si_agent_worker",
+            expected_login="jas_si_agent_worker_login",
+            required_functions=(
+                "public.jas_si_agent_task_claim(uuid,integer)",
+                "public.jas_si_agent_task_renew(uuid,uuid,bigint,integer)",
+                "public.jas_si_agent_task_ack_cancel(uuid,uuid,bigint)",
+                "public.jas_si_agent_task_report(uuid,uuid,bigint,jsonb)",
+                "public.jas_si_agent_task_fail(uuid,uuid,bigint,text,integer)",
+            ),
         ),
     )
-    verify_agent_host_database_access(
-        verifier_dsn,
-        capability_role="jas_si_agent_verifier",
-        expected_login="jas_si_agent_verifier_login",
-        required_functions=(
-            "public.jas_si_agent_task_verification_claim(integer,integer)",
-            "public.jas_si_agent_task_verification_record_inconclusive(uuid,uuid,uuid,text)",
-            "public.jas_si_agent_task_verification_release(uuid,uuid,uuid)",
-            "public.jas_si_agent_task_finalize_success(uuid,uuid,uuid,uuid,text,bytea,jsonb,timestamptz)",
+    _run_stage(
+        "verifier_database_acl_preflight",
+        lambda: verify_agent_host_database_access(
+            verifier_dsn,
+            capability_role="jas_si_agent_verifier",
+            expected_login="jas_si_agent_verifier_login",
+            required_functions=(
+                "public.jas_si_agent_task_verification_claim(integer,integer)",
+                "public.jas_si_agent_task_verification_record_inconclusive(uuid,uuid,uuid,text)",
+                "public.jas_si_agent_task_verification_release(uuid,uuid,uuid)",
+                "public.jas_si_agent_task_finalize_success(uuid,uuid,uuid,uuid,text,bytea,jsonb,timestamptz)",
+            ),
         ),
     )
 
     provider = _PublicRepositoryOnlyProvider()
-    worker = build_github_repository_worker(
-        worker_dsn=worker_dsn,
-        worker_id=_WORKER_ID,
-        credential_provider=provider,
+    worker = _run_stage(
+        "worker_build",
+        lambda: build_github_repository_worker(
+            worker_dsn=worker_dsn,
+            worker_id=_WORKER_ID,
+            credential_provider=provider,
+        ),
     )
-    worker_outcome = worker.run_once()
+    worker_outcome = _run_stage("worker_run_once", worker.run_once)
 
-    verifier = build_github_repository_verifier(
-        verifier_dsn=verifier_dsn,
-        credential_provider=provider,
-        collector_id=_COLLECTOR_ID,
-        batch_size=1,
+    verifier = _run_stage(
+        "verifier_build",
+        lambda: build_github_repository_verifier(
+            verifier_dsn=verifier_dsn,
+            credential_provider=provider,
+            collector_id=_COLLECTOR_ID,
+            batch_size=1,
+        ),
     )
-    verifier_outcome = verifier.run_once()
+    verifier_outcome = _run_stage("verifier_run_once", verifier.run_once)
 
     # Only non-sensitive, bounded outcome metadata is written to Actions logs.
     return {
@@ -133,10 +178,14 @@ def run_batch() -> dict[str, object]:
 def main() -> None:
     try:
         result = run_batch()
+    except _BatchStageError as exc:
+        raise SystemExit(
+            f"JAS-SI Staging batch failed at stage={exc.stage}; sensitive details suppressed"
+        ) from None
     except Exception:
-        # Driver and provider exception messages can contain DSNs or other
-        # sensitive connection details. Do not print exception text or tracebacks.
-        raise SystemExit("JAS-SI Staging batch failed; sensitive details suppressed") from None
+        raise SystemExit(
+            "JAS-SI Staging batch failed at stage=runner_unclassified; sensitive details suppressed"
+        ) from None
     print(json.dumps(result, sort_keys=True))
 
 
