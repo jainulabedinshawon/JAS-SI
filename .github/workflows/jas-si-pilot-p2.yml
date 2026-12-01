@@ -102,7 +102,7 @@ jobs:
           PY
 
       - name: Upload P2 result artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: jas-si-p2-adversarial-result
           path: benchmarks/jas-si-v0.1/pilot/results/p2_adversarial_result.json

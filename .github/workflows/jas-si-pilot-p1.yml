@@ -153,7 +153,7 @@ jobs:
           PY
 
       - name: Upload P1 result artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: jas-si-p1-oracle-result
           path: benchmarks/jas-si-v0.1/pilot/results/p1_oracle_result.json
