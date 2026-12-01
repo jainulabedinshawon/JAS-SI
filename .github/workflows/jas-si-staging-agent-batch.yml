@@ -46,5 +46,20 @@ jobs:
       - name: Install hash-locked application dependencies
         run: python -m pip install --disable-pip-version-check --require-hashes -r requirements.lock.txt
 
+      # psycopg-binary ships its own libpq/OpenSSL. Point libpq explicitly at
+      # the pinned certifi trust bundle; do not weaken sslmode=verify-full.
+      - name: Configure trusted CA bundle for libpq
+        shell: bash
+        run: |
+          python - <<'PY' >> "$GITHUB_ENV"
+          import os
+          import certifi
+
+          ca_bundle = certifi.where()
+          if not os.path.isfile(ca_bundle) or os.path.getsize(ca_bundle) == 0:
+              raise SystemExit("Trusted CA bundle is unavailable")
+          print(f"PGSSLROOTCERT={ca_bundle}")
+          PY
+
       - name: Run one bounded Staging Worker and Verifier pass
         run: python -m jas_si_agent.agent_task_batch_runner
