@@ -29,7 +29,7 @@ jobs:
       - name: Lint backend OpenAPI contract
         run: npx --yes @stoplight/spectral-cli@6.15.0 lint docs/api/openapi-v1.yaml --ruleset .spectral.yaml
       - name: Set up Python 3.10
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.10"
           cache: "pip"
