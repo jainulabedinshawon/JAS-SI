@@ -38,6 +38,7 @@ class TestProvisionerRoleAclReassert(unittest.TestCase):
             "20261121_security_audit_writer_boundary.sql",
             "20261203_api_key_provisioner_rls_policies.sql",
             "20261204_api_key_provisioner_role_acl_reassert.sql",
+            "20261201b_api_key_provisioner_tenant_column_acl_reassert.sql",
         ]
         with psycopg.connect(cls.dsn) as conn, conn.cursor() as cur:
             cur.execute("""
@@ -87,8 +88,34 @@ class TestProvisionerRoleAclReassert(unittest.TestCase):
             """)
             self.assertEqual(cur.fetchone(), (False, False, True))
 
+    def test_tenant_table_is_limited_to_row_lock_columns(self):
+        with psycopg.connect(self.dsn) as conn, conn.cursor() as cur:
+            cur.execute("""
+                SELECT
+                  has_table_privilege('jas_si_provisioner','public.jas_si_tenants','SELECT'),
+                  has_table_privilege('jas_si_provisioner','public.jas_si_tenants','INSERT'),
+                  has_table_privilege('jas_si_provisioner','public.jas_si_tenants','UPDATE'),
+                  has_table_privilege('jas_si_provisioner','public.jas_si_tenants','DELETE'),
+                  has_column_privilege('jas_si_provisioner','public.jas_si_tenants','tenant_id','SELECT'),
+                  has_column_privilege('jas_si_provisioner','public.jas_si_tenants','status','SELECT'),
+                  has_column_privilege('jas_si_provisioner','public.jas_si_tenants','tenant_name','SELECT'),
+                  has_column_privilege('jas_si_provisioner','public.jas_si_tenants','tenant_id','UPDATE'),
+                  has_column_privilege('jas_si_provisioner','public.jas_si_tenants','status','UPDATE'),
+                  has_column_privilege('jas_si_provisioner','public.jas_si_tenants','provisioning_lock_version','UPDATE'),
+                  has_column_privilege('jas_si_provisioner','public.jas_si_tenants','tenant_name','UPDATE')
+            """)
+            self.assertEqual(cur.fetchone(), (False, False, False, False, True, True, False, False, False, True, False))
+
+    def test_tenant_rls_has_no_provisioner_insert_or_all_policy(self):
+        with psycopg.connect(self.dsn) as conn, conn.cursor() as cur:
+            cur.execute("""
+                SELECT count(*) FROM pg_policies
+                 WHERE schemaname='public' AND tablename='jas_si_tenants'
+                   AND 'jas_si_provisioner'=ANY(roles) AND cmd IN ('INSERT','ALL')
+            """)
+            self.assertEqual(cur.fetchone(), (0,))
     def test_migration_is_idempotent(self):
-        migration = ROOT / "src/jas_si_agent/migrations/20261204_api_key_provisioner_role_acl_reassert.sql"
+        migration = ROOT / "src/jas_si_agent/migrations/20261201b_api_key_provisioner_tenant_column_acl_reassert.sql"
         with psycopg.connect(self.dsn) as conn, conn.cursor() as cur:
             sql = migration.read_text()
             cur.execute(sql)
