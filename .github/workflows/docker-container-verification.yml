@@ -10,6 +10,8 @@ on:
       - "requirements.lock.txt"
       - "requirements-broker-asgi-only.lock.txt"
       - "Dockerfile.broker"
+      - "Dockerfile.worker"
+      - "Dockerfile.verifier"
       - "src/jas_si_agent/**"
       - ".github/workflows/docker-container-verification.yml"
 
@@ -43,6 +45,23 @@ jobs:
       - name: Build isolated mTLS Broker image
         run: |
           docker build --pull -f Dockerfile.broker -t jas-si-broker:ci .
+
+      - name: Build isolated Agent Worker image
+        run: docker build --pull -f Dockerfile.worker -t jas-si-worker:ci .
+
+      - name: Build isolated Agent Verifier image
+        run: docker build --pull -f Dockerfile.verifier -t jas-si-verifier:ci .
+
+      - name: Verify Worker and Verifier image users and entrypoints
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(docker image inspect jas-si-worker:ci --format '{{.Config.User}}')" = "10001:10001"
+          test "$(docker image inspect jas-si-verifier:ci --format '{{.Config.User}}')" = "10001:10001"
+          worker_cmd="$(docker image inspect jas-si-worker:ci --format '{{json .Config.Cmd}}')"
+          verifier_cmd="$(docker image inspect jas-si-verifier:ci --format '{{json .Config.Cmd}}')"
+          [[ "$worker_cmd" == *"agent_task_worker_supervisor"* ]]
+          [[ "$verifier_cmd" == *"agent_task_verifier_supervisor"* ]]
 
       - name: Verify Broker image user and TLS-only entrypoint
         shell: bash
