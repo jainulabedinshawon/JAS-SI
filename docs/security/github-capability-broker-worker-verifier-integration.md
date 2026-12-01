@@ -81,3 +81,20 @@ Production migrations, database role creation/credential provisioning, productio
 ## Implementation boundaries
 
 This integration handles immutable GitHub commit and file-integrity evidence only. It does not claim semantic task correctness, autonomous model/tool execution, general-purpose repository writes, customer onboarding readiness, payment readiness, or production Agent Runtime completion.
+
+
+## Worker and Verifier container packaging (2026-12-01)
+
+**Implementation:** PR #194 merged as `ba2dcbba98f39ea35448edb93676cf65cdc60923`.
+
+- `Dockerfile.worker` packages `jas_si_agent.agent_task_worker_supervisor`.
+- `Dockerfile.verifier` packages `jas_si_agent.agent_task_verifier_supervisor`.
+- Both images use Python 3.10, the repository's hash-verified `requirements.lock.txt`, and non-root UID/GID `10001:10001`.
+- Docker Container Verification builds both images and asserts the configured non-root identity and exact supervisor entrypoints.
+- Each supervisor serves local `/health` and `/ready` endpoints on port 8000. `/health` is liveness only; `/ready` remains unavailable until a successful database-backed polling cycle has occurred recently.
+- Database DSNs, worker identity, Broker endpoint, client certificates, private keys, and CA bundles remain runtime-injected; no secret material is baked into either image.
+- Worker and Verifier remain separate services with separate database logins and separate mTLS workload identities.
+
+**Validation:** the exact PR head `8d0b1c928c5bca6dab8303b3ffd6451eb1f5ec21` completed all seven returned PR workflow runs successfully: Agent Authorization, Dependency Lock Verification, Core Package Validation, Security Event Persistence, Post-Merge Security Verification, Docker Container Verification, and Vercel Python 3.12 Compatibility.
+
+**Deployment status:** images are packaged and CI-verified, but no Render services exist in the connected workspace. Neither image is deployed; Staging and Production Agent Runtime remain NOT VERIFIED. The packaging does not enable Broker mode, create credentials/certificates, change Neon, or activate paid compute.
