@@ -9,6 +9,9 @@ on:
       - "requirements.in"
       - "requirements.txt"
       - "requirements.lock.txt"
+      - "requirements-broker-asgi.in"
+      - "requirements-broker-asgi-only.lock.txt"
+      - "Dockerfile.broker"
       - "src/**"
       - "tests/**"
       - ".github/workflows/dependency-lock-verification.yml"
@@ -67,6 +70,14 @@ jobs:
           python -m pip install \
             --require-hashes \
             -r requirements.lock.txt
+
+      - name: Install isolated Broker dependency subset and validate combined environment
+        run: |
+          python -m pip install \
+            --require-hashes \
+            --no-deps \
+            -r requirements-broker-asgi-only.lock.txt
+          python -m pip check
 
       - name: Verify source compilation
         run: |
