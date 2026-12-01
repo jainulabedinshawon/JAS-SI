@@ -20,6 +20,7 @@ tags:
   - name: Outcomes
   - name: GitHub Evidence
   - name: Agent Tasks
+  - name: Customer Human Review
 paths:
   /health:
     get:
@@ -144,7 +145,7 @@ paths:
       description: >-
         Metered task persistence only. Submission is fail-closed (503) until a
         Worker host is independently ready. A queued task is not an executed
-        action or verified outcome. Requires agent:tasks:write.
+        action or verified outcome. Requires agent:tasks:write. For github.read_repository, invalid repository/commit/path input returns 422 before persistence.
       parameters:
         - in: header
           name: Idempotency-Key
@@ -494,6 +495,118 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /v1/customer/agent/tasks/review-queue:
+    get:
+      security:
+        - CustomerSessionAuth: []
+      operationId: listCustomerAgentTaskReviewQueue
+      tags: [Customer Human Review]
+      summary: List human-review tasks for the signed-in tenant
+      description: >-
+        Returns sanitized task metadata only. The tenant is derived from the
+        authenticated customer session; task input and raw evidence are not
+        exposed. Every item remains INCONCLUSIVE, not verified success.
+      parameters:
+        - in: query
+          name: limit
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Tenant-scoped human-review queue
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentTaskHumanReviewQueueResponse' }
+        '401': { $ref: '#/components/responses/CustomerUnauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /v1/customer/agent/tasks/{task_id}/review-history:
+    get:
+      security:
+        - CustomerSessionAuth: []
+      operationId: getCustomerAgentTaskReviewHistory
+      tags: [Customer Human Review]
+      summary: Read append-only review history for a tenant-owned task
+      description: Returns sanitized decision events; cross-tenant task identifiers are not disclosed.
+      parameters:
+        - in: path
+          name: task_id
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
+          name: limit
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Append-only human-review decision history
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentTaskHumanReviewHistoryResponse' }
+        '401': { $ref: '#/components/responses/CustomerUnauthorized' }
+        '404':
+          description: Task not found in the authenticated tenant
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /v1/customer/agent/tasks/{task_id}/review:
+    post:
+      security:
+        - CustomerSessionAuth: []
+      operationId: decideCustomerAgentTaskHumanReview
+      tags: [Customer Human Review]
+      summary: Record a constrained tenant-owner review decision
+      description: >-
+        Requires the customer session, matching X-JAS-SI-CSRF cookie/header,
+        and an Idempotency-Key. Tenant and reviewer account IDs are derived
+        from the authenticated session, never from request JSON. Allowed
+        decisions are request_more_evidence and close_unverified. A reviewer
+        decision cannot assert or create Verified Success; verified_success
+        is always false.
+      parameters:
+        - in: path
+          name: task_id
+          required: true
+          schema: { type: string, format: uuid }
+        - in: header
+          name: X-JAS-SI-CSRF
+          required: true
+          schema: { type: string, minLength: 1 }
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: '^[A-Za-z0-9._:-]{1,128}$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentTaskHumanReviewRequest' }
+      responses:
+        '200':
+          description: Human-review decision persisted and audited
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentTaskHumanReviewDecisionResponse' }
+        '401': { $ref: '#/components/responses/CustomerUnauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Task not found in the authenticated tenant
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: Decision conflicts with the current state or prior idempotency use
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
 components:
   securitySchemes:
     CustomerSessionAuth:
@@ -672,6 +785,68 @@ components:
       properties:
         revoked: { type: boolean, const: true }
         key_id: { type: string, format: uuid }
+    AgentTaskHumanReviewRequest:
+      type: object
+      additionalProperties: false
+      required: [decision, reason_code]
+      properties:
+        decision:
+          type: string
+          enum: [request_more_evidence, close_unverified]
+        reason_code:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: '^[A-Z0-9_]{1,64}$'
+    AgentTaskHumanReviewQueueItem:
+      type: object
+      required: [task_id, task_type, status, verification_status, verification_reason_code, verifier_attempt_count, created_at, updated_at]
+      properties:
+        task_id: { type: string, format: uuid }
+        task_type: { type: string }
+        status: { type: string, const: human_review_required }
+        verification_status: { type: string, const: INCONCLUSIVE }
+        verification_reason_code: { type: string }
+        verifier_attempt_count: { type: integer, minimum: 0 }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    AgentTaskHumanReviewQueueResponse:
+      type: object
+      required: [items, count]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AgentTaskHumanReviewQueueItem' }
+        count: { type: integer, minimum: 0 }
+    AgentTaskHumanReviewHistoryItem:
+      type: object
+      required: [decision_event_id, decision, reason_code, previous_status, resulting_status, decided_at]
+      properties:
+        decision_event_id: { type: string, format: uuid }
+        decision: { type: string, enum: [request_more_evidence, close_unverified] }
+        reason_code: { type: string, pattern: '^[A-Z0-9_]{1,64}$' }
+        previous_status: { type: string, const: human_review_required }
+        resulting_status: { type: string, enum: [human_review_required, closed_unverified] }
+        decided_at: { type: string, format: date-time }
+    AgentTaskHumanReviewHistoryResponse:
+      type: object
+      required: [task_id, items]
+      properties:
+        task_id: { type: string, format: uuid }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AgentTaskHumanReviewHistoryItem' }
+    AgentTaskHumanReviewDecisionResponse:
+      type: object
+      required: [task_id, decision, decision_event_id, task_status, created, decided_at, verified_success]
+      properties:
+        task_id: { type: string, format: uuid }
+        decision: { type: string, enum: [request_more_evidence, close_unverified] }
+        decision_event_id: { type: string, format: uuid }
+        task_status: { type: string, enum: [human_review_required, closed_unverified] }
+        created: { type: boolean }
+        decided_at: { type: string, format: date-time }
+        verified_success: { type: boolean, const: false }
     AgentTaskCreateRequest:
       type: object
       additionalProperties: false
@@ -680,15 +855,19 @@ components:
         task_type: { type: string, minLength: 1, maxLength: 64 }
         input_payload:
           type: object
-          description: JSON object bounded to 64 KiB by the durable store
+          description: >-
+            JSON object bounded to 64 KiB by the durable store. For
+            github.read_repository, exactly repository (owner/name), commit_sha
+            (full lowercase 40-character SHA), and paths (1-10 unique safe
+            relative paths, each at most 500 characters) are accepted.
         max_attempts: { type: integer, minimum: 1, maximum: 10, default: 3 }
     AgentTask:
       type: object
-      required: [task_id, task_type, status, input_payload, result_payload, error_code, attempt_count, max_attempts, created_at, updated_at, completed_at, verification_status]
+      required: [task_id, task_type, status, input_payload, result_payload, error_code, attempt_count, max_attempts, created_at, updated_at, completed_at, verification_status, review_required, verification_reason_code]
       properties:
         task_id: { type: string, format: uuid }
         task_type: { type: string }
-        status: { type: string, enum: [queued, running, cancel_requested, succeeded, failed, cancelled] }
+        status: { type: string, enum: [queued, running, cancel_requested, awaiting_verification, human_review_required, closed_unverified, succeeded, failed, cancelled] }
         input_payload: { type: object }
         result_payload: { type: [object, 'null'] }
         error_code: { type: [string, 'null'] }
@@ -697,7 +876,9 @@ components:
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
         completed_at: { type: [string, 'null'], format: date-time }
-        verification_status: { type: string, const: NOT_VERIFIED }
+        verification_status: { type: string, enum: [NOT_VERIFIED, INCONCLUSIVE] }
+        review_required: { type: boolean }
+        verification_reason_code: { type: [string, 'null'] }
     AgentTaskSubmissionResponse:
       type: object
       required: [task, created, execution_status, note]
@@ -711,7 +892,7 @@ components:
       required: [task, verification_status, note]
       properties:
         task: { $ref: '#/components/schemas/AgentTask' }
-        verification_status: { type: string, const: NOT_VERIFIED }
+        verification_status: { type: string, enum: [NOT_VERIFIED, INCONCLUSIVE] }
         note: { type: string }
     AgentTaskCancelResponse:
       type: object
