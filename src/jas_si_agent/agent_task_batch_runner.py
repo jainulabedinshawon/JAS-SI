@@ -44,10 +44,34 @@ class _PublicRepositoryOnlyProvider:
         return None
 
 
-def verify_neon_staging_dsn(dsn: str) -> None:
+def _connection_failure_stage(exc: Exception, prefix: str) -> str:
+    """Map connection failures to fixed, non-sensitive diagnostic identifiers."""
+    sqlstate = getattr(exc, "sqlstate", None)
+    if sqlstate in {"28P01", "28000"}:
+        return f"{prefix}_authentication"
+    if sqlstate and sqlstate.startswith("08"):
+        return f"{prefix}_network"
+
+    # Inspect locally only. Never include driver text in logs or exceptions.
+    detail = str(exc).lower()
+    if any(term in detail for term in ("ssl", "tls", "certificate", "root certificate")):
+        return f"{prefix}_tls"
+    if any(term in detail for term in (
+        "could not translate host", "name or service not known",
+        "temporary failure in name resolution", "nodename nor servname",
+    )):
+        return f"{prefix}_dns"
+    if any(term in detail for term in ("timeout", "timed out", "operation timed out")):
+        return f"{prefix}_timeout"
+    if any(term in detail for term in ("connection refused", "network is unreachable", "no route to host")):
+        return f"{prefix}_network"
+    return f"{prefix}_connect_failed"
+
+
+def verify_neon_staging_dsn(dsn: str, *, stage_prefix: str = "staging_connection") -> None:
     """Prove the connected Neon branch and require verified TLS before work."""
     if not isinstance(dsn, str) or not dsn.strip():
-        raise RuntimeError("A dedicated Staging database DSN is required")
+        raise _BatchStageError(f"{stage_prefix}_dsn_missing")
 
     import psycopg
     from psycopg.conninfo import conninfo_to_dict
@@ -55,20 +79,20 @@ def verify_neon_staging_dsn(dsn: str) -> None:
     try:
         options = conninfo_to_dict(dsn)
     except Exception:
-        raise RuntimeError("Staging database connection settings are invalid") from None
+        raise _BatchStageError(f"{stage_prefix}_dsn_invalid") from None
     if options.get("sslmode") != "verify-full":
-        raise RuntimeError("Staging database connections must use sslmode=verify-full")
+        raise _BatchStageError(f"{stage_prefix}_tls_policy")
 
     try:
         with psycopg.connect(dsn, connect_timeout=5) as connection:
             with connection.cursor() as cursor:
                 cursor.execute("SELECT pg_catalog.current_setting('neon.branch_id', true)")
                 row = cursor.fetchone()
-    except Exception:
-        raise RuntimeError("Staging branch identity preflight failed") from None
+    except Exception as exc:
+        raise _BatchStageError(_connection_failure_stage(exc, stage_prefix)) from None
 
     if not row or row[0] != _EXPECTED_STAGING_BRANCH_ID:
-        raise RuntimeError("Database endpoint is not the authorized Neon Staging branch")
+        raise _BatchStageError(f"{stage_prefix}_branch_mismatch")
 
 
 def run_batch() -> dict[str, object]:
@@ -92,8 +116,8 @@ def run_batch() -> dict[str, object]:
 
     # Both connections must prove the exact same Staging branch before either
     # process is allowed to claim or mutate a task lifecycle record.
-    _run_stage("worker_staging_connection", lambda: verify_neon_staging_dsn(worker_dsn))
-    _run_stage("verifier_staging_connection", lambda: verify_neon_staging_dsn(verifier_dsn))
+    _run_stage("worker_staging_connection", lambda: verify_neon_staging_dsn(worker_dsn, stage_prefix="worker_staging_connection"))
+    _run_stage("verifier_staging_connection", lambda: verify_neon_staging_dsn(verifier_dsn, stage_prefix="verifier_staging_connection"))
 
     def import_runtime():
         from jas_si_agent.agent_task_host_preflight import verify_agent_host_database_access
