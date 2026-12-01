@@ -8,6 +8,8 @@ on:
       - "Dockerfile"
       - ".dockerignore"
       - "requirements.lock.txt"
+      - "requirements-broker-asgi-only.lock.txt"
+      - "Dockerfile.broker"
       - "src/jas_si_agent/**"
       - ".github/workflows/docker-container-verification.yml"
 
@@ -37,6 +39,19 @@ jobs:
       - name: Build Docker image
         run: |
           docker build --pull -t jas-si-api:ci .
+
+      - name: Build isolated mTLS Broker image
+        run: |
+          docker build --pull -f Dockerfile.broker -t jas-si-broker:ci .
+
+      - name: Verify Broker image user and TLS-only entrypoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(docker image inspect jas-si-broker:ci --format '{{.Config.User}}')" = "10001:10001"
+          entrypoint="$(docker image inspect jas-si-broker:ci --format '{{json .Config.Cmd}}')"
+          echo "Broker command: ${entrypoint}"
+          [[ "${entrypoint}" == *"github_capability_tls_server"* ]]
 
       - name: Verify non-root runtime user
         shell: bash
