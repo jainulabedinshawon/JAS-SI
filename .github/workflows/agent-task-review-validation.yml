@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Lint backend OpenAPI contract
         run: npx --yes @stoplight/spectral-cli@6.15.0 lint docs/api/openapi-v1.yaml --ruleset .spectral.yaml
       - name: Set up Python 3.10
