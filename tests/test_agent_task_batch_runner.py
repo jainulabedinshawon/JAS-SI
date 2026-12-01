@@ -75,8 +75,9 @@ class StagingDsnGuardTests(unittest.TestCase):
         )
 
     def test_rejects_a_different_branch(self):
-        with self.assertRaisesRegex(RuntimeError, "not the authorized Neon Staging branch"):
+        with self.assertRaises(_BatchStageError) as caught:
             self._run_with_branch("br-silent-moon-b3mwkv8u")
+        self.assertEqual(caught.exception.stage, "staging_connection_branch_mismatch")
 
 
 class SafeFailureStageTests(unittest.TestCase):
