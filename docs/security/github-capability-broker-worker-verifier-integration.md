@@ -98,3 +98,39 @@ This integration handles immutable GitHub commit and file-integrity evidence onl
 **Validation:** the exact PR head `8d0b1c928c5bca6dab8303b3ffd6451eb1f5ec21` completed all seven returned PR workflow runs successfully: Agent Authorization, Dependency Lock Verification, Core Package Validation, Security Event Persistence, Post-Merge Security Verification, Docker Container Verification, and Vercel Python 3.12 Compatibility.
 
 **Deployment status:** images are packaged and CI-verified, but no Render services exist in the connected workspace. Neither image is deployed; Staging and Production Agent Runtime remain NOT VERIFIED. The packaging does not enable Broker mode, create credentials/certificates, change Neon, or activate paid compute.
+
+
+## Live runtime readiness recheck (2026-12-01)
+
+**Repository Main:** `492c0baad346214123a926ff439f7a7de334d5c9`.
+
+### Neon Staging — read-only catalog verification
+
+Branch: `br-wandering-bonus-b32u1xg2` in project `odd-violet-93299575`.
+
+- The Broker, Worker, and Verifier login roles have `rolcanlogin=true`, `rolinherit=false`, `rolsuper=false`, and `rolbypassrls=false`.
+- `jas_si_agent_broker_login` can `SET ROLE jas_si_agent_capability_broker` and cannot `SET ROLE` to the Worker or Verifier capability roles. Its `rolpassword` is NULL; password authentication is therefore NOT VERIFIED.
+- `jas_si_agent_worker_login` can `SET ROLE jas_si_agent_worker` only among the three inspected capability roles; its password is configured.
+- `jas_si_agent_verifier_login` can `SET ROLE jas_si_agent_verifier` only among the three inspected capability roles; its password is configured.
+- The Neon role-list API reports Broker authentication method `no_login`, consistent with the absent password; PostgreSQL catalog `rolcanlogin=true` confirms the role itself is permitted to log in when a valid authentication method is configured.
+- Current row counts are zero in `jas_si_github_app_installations`, `jas_si_github_app_installation_repositories`, `jas_si_github_installation_claims`, and `jas_si_github_webhook_inbox`. No GitHub installation has been claimed and no webhook inbox traffic has been recorded in this Staging branch.
+- No SQL writes, role changes, password resets, or migrations were performed.
+
+### Render — deployment and cost gate
+
+- Connected workspace inventory currently returns zero services.
+- The existing environment group is not attached to a running service; no Broker, Worker, or Verifier deployment exists.
+- Render's current instance-type matrix provides no Free plan for Private Services or Background Workers. A private Broker plus separate Worker and Verifier therefore cannot be launched on a zero-cost Render configuration. See the [Render instance-type matrix](https://render.com/docs/compute-plans).
+- No paid resources were created or approved. No secrets were copied into source control or exposed in this audit.
+
+### Current status
+
+- Worker and Verifier container images: IMPLEMENTED and exact-head CI verified by PR #194.
+- Runtime packaging documentation: merged by PR #195.
+- Staging login-role separation and narrow `SET ROLE` boundaries: VERIFIED by read-only catalog queries.
+- Broker DB authentication: NOT VERIFIED (no password configured).
+- GitHub App installation/claim and webhook processing: NOT VERIFIED (all four inspected tables contain zero rows).
+- Render services, cloud mTLS, and real Worker → Verifier task lifecycle: NOT DEPLOYED / NOT VERIFIED.
+- Production: unchanged by this recheck.
+
+The Broker must remain disabled until secure Staging credential delivery, private mTLS deployment, populated workload identity pins, and a real independently verified task lifecycle are demonstrated.
