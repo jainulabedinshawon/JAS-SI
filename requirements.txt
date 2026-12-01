@@ -16,7 +16,7 @@ psycopg[binary]==3.3.9
 psycopg-binary==3.3.9
 pycparser==3.11
 pydantic==2.14.4
-pydantic-core==2.50.1
+pydantic-core==2.50.5
 starlette==1.7.0
 typing-extensions==4.16.0
 typing-inspection==0.4.4
