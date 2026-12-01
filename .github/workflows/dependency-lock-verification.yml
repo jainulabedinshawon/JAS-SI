@@ -9,6 +9,10 @@ on:
       - "requirements.in"
       - "requirements.txt"
       - "requirements.lock.txt"
+      - "requirements-broker-asgi.in"
+      - "requirements-broker-asgi-only.lock.txt"
+      - "requirements-broker-asgi.lock.txt"
+      - "Dockerfile.broker"
       - "src/**"
       - "tests/**"
       - ".github/workflows/dependency-lock-verification.yml"
@@ -62,11 +66,58 @@ jobs:
           )
           diff -u requirements.lock.txt .lock-verification/requirements.lock.txt
 
+      - name: Verify Broker-only lock is an exact subset of the full Broker resolution
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+
+          def entries(path):
+              lines = Path(path).read_text().splitlines()
+              result = {}
+              i = 0
+              while i < len(lines):
+                  match = re.match(r"^([A-Za-z0-9_.-]+)==([^\s\\]+)", lines[i])
+                  if not match:
+                      i += 1
+                      continue
+                  name = re.sub(r"[-_.]+", "-", match.group(1)).lower()
+                  version = match.group(2)
+                  block = [lines[i]]
+                  i += 1
+                  while i < len(lines) and not re.match(r"^[A-Za-z0-9_.-]+==", lines[i]):
+                      block.append(lines[i])
+                      i += 1
+                  hashes = sorted(set(re.findall(r"--hash=sha256:([0-9a-f]{64})", "\n".join(block))))
+                  result[name] = (version, hashes)
+              return result
+
+          base = entries("requirements.lock.txt")
+          full = entries("requirements-broker-asgi.lock.txt")
+          subset = entries("requirements-broker-asgi-only.lock.txt")
+          expected = set(full) - set(base)
+          assert set(subset) == expected, {
+              "missing": sorted(expected - set(subset)),
+              "unexpected": sorted(set(subset) - expected),
+          }
+          for name, value in subset.items():
+              assert value == full[name], f"Broker subset differs from full lock for {name}"
+          print(f"PASS: {len(subset)} Broker-exclusive packages and hashes match full lock.")
+          PY
+
       - name: Install committed locked dependencies
         run: |
           python -m pip install \
             --require-hashes \
             -r requirements.lock.txt
+
+      - name: Install isolated Broker dependency subset and validate combined environment
+        run: |
+          python -m pip install \
+            --require-hashes \
+            --no-deps \
+            -r requirements-broker-asgi-only.lock.txt
+          python -m pip check
 
       - name: Verify source compilation
         run: |
