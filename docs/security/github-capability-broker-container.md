@@ -60,7 +60,7 @@ appropriate for this isolated service.
 ## Verification boundaries
 
 - Docker image build plus `pip check`: package/build verification.
-- Missing-certificate startup test: fail-closed configuration verification.
+- CI starts the image without TLS material and asserts that startup fails closed.
 - Successful mTLS handshake: not established by this packaging change.
 - Broker database authorization and task-scoped GitHub reads: not verified here.
 - Render service deployment: not performed; no paid compute is activated.
