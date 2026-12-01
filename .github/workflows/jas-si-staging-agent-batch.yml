@@ -1,0 +1,50 @@
+name: JAS-SI Staging Agent Batch
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_staging:
+        description: "Explicitly confirm that this run may process Staging tasks only"
+        required: true
+        type: choice
+        options:
+          - "no"
+          - "yes"
+        default: "no"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jas-si-staging-agent-batch
+  cancel-in-progress: false
+
+jobs:
+  staging-agent-batch:
+    if: github.ref == 'refs/heads/main' && inputs.confirm_staging == 'yes'
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 8
+    env:
+      JAS_SI_AGENT_WORKER_DSN: ${{ secrets.JAS_SI_STAGING_WORKER_DSN }}
+      JAS_SI_AGENT_VERIFIER_DSN: ${{ secrets.JAS_SI_STAGING_VERIFIER_DSN }}
+      JAS_SI_GITHUB_CAPABILITY_BROKER_ENABLED: "false"
+      PYTHONPATH: src
+    steps:
+      - name: Checkout trusted default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.10"
+          cache: ""
+
+      - name: Install hash-locked application dependencies
+        run: python -m pip install --disable-pip-version-check --require-hashes -r requirements.lock.txt
+
+      - name: Run one bounded Staging Worker and Verifier pass
+        run: python -m jas_si_agent.agent_task_batch_runner
