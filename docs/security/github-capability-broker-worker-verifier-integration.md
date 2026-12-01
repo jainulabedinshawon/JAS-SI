@@ -1,15 +1,14 @@
 # GitHub Capability Broker — Worker and Verifier Integration
 
-**Current Main (2026-11-30):** `e36f911b85e077cea414ffa41eb99269852e7769`.
-**Broker-backed Worker/Verifier integration:** IMPLEMENTED and merged through PR #164 (`9fadc5a03058a49f9985c2374a97e3dbb8005326`); the current Main tree contains the supervisors, token-free mTLS client, task-bound evidence adapters, and focused tests.
-**Current Main exact-commit checks:** 11/11 GitHub Check Runs completed successfully on `e36f911b85e077cea414ffa41eb99269852e7769`. The active Main ruleset separately requires seven named contexts on pull requests; this count is not a claim that all seven were emitted on this post-merge commit.
-**Vercel Production:** deployment `dpl_HU5m2QAgoq8jqB7btDHZPbibLsM4` is READY and uses the exact Main SHA above. `GET https://jas-si.vercel.app/ready` returned HTTP 200 with API status `ready` and `agent_runtime=not_verified`.
-**Render:** current workspace service inventory is empty. No Broker, Worker, or Verifier service is deployed.
+**Current Main (2026-12-01):** `ff1fabe73b5a94371d4a85cb72744219df63567a` (PR #197 merge).
+**Broker-backed Worker/Verifier integration:** IMPLEMENTED and merged through PR #164 (`9fadc5a03058a49f9985c2374a97e3dbb8005326`); Worker/Verifier supervisors, token-free mTLS client, task-bound evidence adapters, and separate container images are present in Main.
+**PR #197 exact-head validation:** all seven PR workflow runs completed SUCCESS on `94857517b0452b44e178837e99732d5d9f864b35`. The merge commit's combined GitHub status reports the Vercel context SUCCESS; it does not report seven post-merge contexts.
+**Vercel Production:** deployment `dpl_J3dTR1BTbL3bMe2AeLkiR1UuExYF` is READY on the exact Main SHA above. This confirms deployment only; API health and `agent_runtime` are not inferred from READY.
+**Render:** live workspace service inventory is empty. No Broker, Worker, or Verifier service is deployed.
 **Staging runtime:** NOT DEPLOYED / NOT VERIFIED.
 **Production runtime:** NOT DEPLOYED / NOT VERIFIED.
 
 ## Security boundary
-
 - Worker and Verifier connect to the isolated Broker only over HTTPS mutual TLS.
 - The Broker alone owns GitHub App signing material and issues short-lived, repository-scoped read tokens.
 - Worker requests carry the persisted task ID and current lease fence. Verifier requests carry the persisted task ID and current verifier claim token. The two proof types are mutually exclusive.
@@ -40,7 +39,7 @@ Broker host:
 - The listener must run the dedicated Anycorn ASGI TLS-extension runtime with mandatory client-certificate verification. Do not mount Broker routes on the public customer API or add a plaintext listener.
 - GitHub App ID/signing key remain Broker-only; never inject them into Worker or Verifier.
 
-## Current live infrastructure evidence (2026-11-30)
+## Historical live infrastructure snapshot (2026-11-30; superseded by the 2026-12-01 rechecks below)
 
 ### GitHub
 
@@ -159,3 +158,14 @@ Cloudflare was checked as a potential lower-cost alternative to Render for the i
 Cloudflare is **not a zero-cost drop-in runtime** for the current architecture. Do not create a Tunnel, Container, paid Workers plan, or any other billable resource without specific approval. Keep the existing Python Broker/Worker/Verifier architecture and its authorization, independent-verification, and workload-isolation boundaries unchanged.
 
 The least-cost supported path remains unresolved. Runtime status stays NOT DEPLOYED / NOT STAGING VERIFIED / NOT PRODUCTION VERIFIED.
+
+
+## Post-PR #197 live handoff (2026-12-01)
+
+- Main is `ff1fabe73b5a94371d4a85cb72744219df63567a`; PR #197 is merged at this exact commit.
+- PR #197 head `94857517b0452b44e178837e99732d5d9f864b35` had seven successful exact-head workflow runs: Agent Authorization, Security Event Persistence, Core Package Validation, Vercel Python 3.12 Compatibility, Dependency Lock Verification, Docker Container Verification, and Post-Merge Security Verification.
+- The merged commit's combined status currently exposes the Vercel context as SUCCESS. Do not reinterpret the seven PR checks as seven post-merge checks.
+- Vercel Production deployment `dpl_J3dTR1BTbL3bMe2AeLkiR1UuExYF` is READY and built from `ff1fabe73b5a94371d4a85cb72744219df63567a`.
+- Render still has zero services. Neon Staging Broker login remains without a configured password; no password reset, SQL write, migration, or credential change was performed.
+- Broker, Worker, Verifier cloud deployment, mTLS workload registration, and a real independently verified task lifecycle remain NOT VERIFIED.
+- No Production database or runtime change was performed.
