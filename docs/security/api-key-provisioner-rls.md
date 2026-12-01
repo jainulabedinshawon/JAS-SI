@@ -68,3 +68,20 @@ This forward-repair status does not supersede or claim completion of the tenant-
 - Table ownership and other role column grants (API-key auth/usage/customer-key owner roles) were preserved in the post-change ACL snapshot.
 - Staging was rechecked after the Production operation and remains in its previously verified state.
 - This is **PRODUCTION VERIFIED** for the specific `jas_si_provisioner` role and two table ACL boundaries only. It does not establish end-to-end API-key issuance, tenant isolation under live application traffic, Agent Runtime readiness, or overall Production platform readiness.
+
+
+## Forward repair — provisioner tenant column ACL
+
+Live catalog investigation found that Production's provisioner retained table-wide INSERT/SELECT/UPDATE on `jas_si_tenants` and column-level grants across tenant business fields. The tenant RLS policy scopes rows but does not limit writable columns. Staging also retains the legacy permissive `FOR ALL` policy, so it is not treated as a clean control for this boundary.
+
+Migration `20261201b_api_key_provisioner_tenant_column_acl_reassert.sql` is a forward-only, fail-closed repair. It requires the tenant-scoped provisioner SELECT and UPDATE policies from `20261203_api_key_provisioner_rls_policies.sql`, removes the provisioner's table and column ACLs, and restores only:
+- SELECT on `tenant_id` and `status`.
+- UPDATE on `provisioning_lock_version`, the inert row-lock column.
+- No tenant INSERT, no tenant business-field UPDATE, and no table-wide privilege.
+
+The migration does not change rows, table ownership, customer data, or credentials. It preserves the separate API-key INSERT and provisioning-run INSERT paths. The canonical clean replay now includes this migration immediately after the provisioner role/ACL reassertion.
+
+- Code: **IMPLEMENTED on branch `fix/provisioner-tenant-column-acl-boundary-v1`; not merged**.
+- Automated verification: **PENDING exact-head CI**.
+- Neon Staging / Production: **NOT APPLIED**.
+- Production tenant column ACL remains **NOT VERIFIED FIXED** until separately authorized application and independent catalog verification.
