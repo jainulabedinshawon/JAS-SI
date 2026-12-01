@@ -53,6 +53,18 @@ jobs:
           echo "Broker command: ${entrypoint}"
           [[ "${entrypoint}" == *"github_capability_tls_server"* ]]
 
+      - name: Verify Broker fails closed when TLS material is missing
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +e
+          docker run --name jas-si-broker-missing-tls jas-si-broker:ci > broker-missing-tls.log 2>&1
+          status=$?
+          set -e
+          test "${status}" -ne 0
+          grep -q "Required TLS setting is missing" broker-missing-tls.log
+          docker rm -f jas-si-broker-missing-tls
+
       - name: Verify non-root runtime user
         shell: bash
         run: |
