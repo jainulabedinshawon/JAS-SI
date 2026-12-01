@@ -85,3 +85,49 @@ The migration does not change rows, table ownership, customer data, or credentia
 - Automated verification: **PENDING exact-head CI**.
 - Neon Staging / Production: **NOT APPLIED**.
 - Production tenant column ACL remains **NOT VERIFIED FIXED** until separately authorized application and independent catalog verification.
+
+## Latest live verification — 2026-12-01
+
+This section supersedes earlier pending/not-applied statements above for the migrations and environments listed here. Historical deployment notes are retained as an audit trail.
+
+### Neon Production
+
+On Production branch `br-silent-moon-b3mwkv8u`, the following Main migrations were applied in the explicitly approved order:
+
+1. `20261203_api_key_provisioner_rls_policies.sql` — blob SHA `17cfb4bd5449b4d9846b93b019674214f0fdd59a`.
+2. `20261201b_api_key_provisioner_tenant_column_acl_reassert.sql` — blob SHA `92071ca05f2f1a3deb5305791cbc408012aafb32`.
+3. `20261130a_general_runtime_default_acl_boundary.sql` — blob SHA `1f4b81cdb5fe1a7f4d87fe3c06924b1b22587eab`.
+
+Each migration's statements and in-migration assertions completed successfully. Independent post-application catalog reads confirmed:
+
+- RLS is enabled on `jas_si_tenants`, `jas_si_api_keys`, and `jas_si_api_key_provisioning_runs`.
+- The provisioner has no table-wide privileges on `jas_si_tenants`; its only column SELECT grants are `tenant_id` and `status`, and its only column UPDATE grant is `provisioning_lock_version`.
+- The provisioner's tenant SELECT and UPDATE policies are tenant-context scoped; no provisioner INSERT or ALL tenant policy remains.
+- API-key and provisioning-run INSERT privileges remain; their SELECT privileges are absent.
+- `neondb_owner` future public-table defaults for `jas_si_runtime` and `jas_si_provisioner` are SELECT-only; no future sequence privileges remain.
+
+This is **PRODUCTION VERIFIED** for these specific RLS, ACL, and future default-privilege boundaries. It does not establish end-to-end Production API-key issuance or Agent Runtime readiness.
+
+### Neon Staging
+
+The same three migrations were applied to Staging branch `br-wandering-bonus-b32u1xg2`, in the same order, after read-only inspection found the legacy permissive policies and broad provisioner grants still present.
+
+Independent catalog verification confirmed the same RLS, tenant column ACL, API-key/provisioning-run INSERT-only access, and SELECT-only/no-sequence future defaults.
+
+A rollback-only live-role integration probe connected as `jas_si_provisioner` and verified:
+- Transaction-local `jas_si.tenant_id` context exposes the selected active tenant and a different tenant predicate returns zero rows.
+- The application issuance access pattern `SELECT status ... FOR UPDATE` succeeds.
+- Tenant-scoped API-key INSERT and provisioning-run INSERT succeed.
+- The test transaction was explicitly rolled back. Independent follow-up reads confirmed zero test key rows, zero test run rows, and the tenant lock version remained unchanged.
+
+This is **STAGING VERIFIED** for the tested provisioner database access boundary and rollback-only issuance primitives. It is not a full application/API end-to-end issuance test.
+
+### CI and release status
+
+The latest observed Main commit remains `5bf45a21ce9faff095745d92644c1c1cc23e92b2`. Its observed commit status contains a successful Vercel check; the GitHub Actions workflow-run lookup returned no runs for that SHA. Therefore, do not describe the latest Main exact-head GitHub Actions migration replay as newly passed on the basis of this live verification.
+
+The canonical migration replay workflow includes these three migrations in dependency order and exercises two clean PostgreSQL replay passes. A fresh exact-head Actions run remains unverified.
+
+### Scope
+
+No other Production object, data, credential, branch protection, or deployment was changed during this verification. These findings do not change the separate status of the Agent Worker/Verifier runtime, GitHub Broker deployment, customer API integration, or overall JAS-SI Production readiness.
