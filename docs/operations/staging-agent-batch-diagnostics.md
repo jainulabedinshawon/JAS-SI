@@ -15,6 +15,11 @@ one-shot diagnostic execution path. It is not a persistent Agent Runtime host.
 - The provider supports public repositories only.
 - At most one Worker `run_once` and one Verifier `run_once` are invoked.
 - Production is outside this workflow's scope.
+- PostgreSQL connections must retain `sslmode=verify-full`. The workflow
+  explicitly sets libpq's `PGSSLROOTCERT` to the CA bundle supplied by the
+  hash-locked `certifi` dependency. This is needed because the binary Psycopg
+  distribution bundles libpq/OpenSSL and does not automatically consume
+  Python's `certifi` trust store. No TLS verification downgrade is permitted.
 
 ## Failure-stage output
 
