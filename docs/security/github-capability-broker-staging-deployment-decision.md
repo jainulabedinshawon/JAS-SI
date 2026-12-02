@@ -6,7 +6,7 @@ Scope: architecture decision and read-only infrastructure reconciliation; no ser
 ## Verified live platform state
 
 - Render workspace service inventory currently returns zero services.
-- The existing `render.yaml` defines three background workers: Agent Worker, Agent Verifier, and GitHub Installation Reconciler. It does not define a network-receiving Broker service.
+- The current PR-113 `render.yaml` defines four services: one private Broker service (`type: pserv`) plus Agent Worker, Agent Verifier, and GitHub Installation Reconciler background workers. This Blueprint topology is present in the branch, but it is not deployed; the live Render service inventory remains empty.
 - Neon Staging and Production branches are Ready but report `protected=false`. The Broker's dedicated LOGIN role is not yet provisioned; the existing capability role is a NOLOGIN boundary.
 - The current Broker application is isolated from the public API, but the repository Dockerfile default still launches `jas_si_agent.api:app`. A service-specific start command is therefore mandatory.
 - CI passes for PR #110's previous HEAD, but CI does not constitute a deployed Broker listener or mTLS proof.
@@ -22,12 +22,18 @@ The Worker and Verifier may call the Broker over Render's same-region private ne
 ## Required pre-deployment work (fail closed)
 
 1. Select and review the TLS ASGI server; pin a complete hash-locked dependency set and inspect release/source provenance.
-2. Add a dedicated Broker startup command and a private-service Blueprint entry, with no public ingress.
-3. Implement secure certificate/key/CA provisioning and rotation without logging or committing material; verify TLS 1.2+, CERT_REQUIRED, trust-chain and expiry/revocation behavior.
+2. Keep the dedicated Broker startup command and private-service Blueprint entry (`type: pserv`) aligned with the runtime; verify the deployed service has no public ingress.
+3. Implement secure certificate/key/CA provisioning and rotation without logging or committing material. The current `render.yaml` references mounted paths for the Broker server certificate/key, workload client CA, Worker and Verifier client certificate/key, and Broker CA, but does not declare Render `secretFiles`; those paths will not exist merely because the environment variables name them. Add and validate explicit secret-file provisioning before deployment. Verify TLS 1.2+, CERT_REQUIRED, trust-chain and expiry/revocation behavior.
 4. Run a real-socket test against the **actual Broker ASGI app** behind the selected server: valid pinned workload accepted; no cert rejected at handshake; untrusted, expired, revoked, wrong-role, and spoofed-header cases rejected.
 5. Provision the Staging-only Broker LOGIN role through a reviewed operation; verify session_user, NOINHERIT and narrow SET ROLE grants, and sslmode=verify-full.
 6. Start Staging services only after cost/plan is confirmed; then prove private DNS, readiness, task-scoped DB authorization, persisted audit evidence, and independent verifier results.
 7. Keep Production disabled and read-only until all Staging gates and rollback evidence pass.
+
+## Current Blueprint-to-runtime reconciliation
+
+The Blueprint is a proposed deployment definition only. Live Render currently has no services, so the Broker, Worker, Verifier, and reconciler are **NOT DEPLOYED**. The referenced certificate paths are not provisioned by the current Blueprint because no `secretFiles` declarations are present. The prior Blueprint planning attempt also returned `need_payment_info`; do not retry or approve paid provisioning without explicit cost approval.
+
+The Worker and Verifier supervisors can select the mTLS Broker adapters when `JAS_SI_GITHUB_CAPABILITY_BROKER_ENABLED=true`, but that code path is not a runtime proof. The public-repository-only fallback deliberately returns no credentials for private repositories. Keep API task submission fail-closed until a real task traverses the deployed Worker and independently deployed Verifier.
 
 ## Completion semantics
 
