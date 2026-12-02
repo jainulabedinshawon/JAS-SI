@@ -286,7 +286,8 @@ def _get_customer_rate_limiter(request: Request) -> PostgresCustomerRateLimiter:
             raise RuntimeError("Customer rate-limit schema is not installed")
         request.app.state.customer_rate_limiter = limiter
         return limiter
-    except Exception:
+    except Exception as exc:
+        _log_customer_rate_limit_failure(request, "initialization", exc)
         raise HTTPException(
             status_code=503,
             detail="Customer abuse protection is temporarily unavailable",
@@ -375,19 +376,21 @@ def _customer_client_ip(request: Request) -> str:
 def _enforce_customer_email_rate_limit(request: Request) -> None:
     limiter = _get_customer_rate_limiter(request)
     try:
+        client_ip = _customer_client_ip(request)
+    except HTTPException as exc:
+        _log_customer_rate_limit_failure(request, "client_ip", exc)
+        raise
+
+    try:
         allowed, retry_after = limiter.check(
-            _customer_client_ip(request),
+            client_ip,
             limit=_CUSTOMER_EMAIL_LIMIT,
             window_seconds=_CUSTOMER_EMAIL_WINDOW_SECONDS,
         )
-    except HTTPException:
-        # Preserve the sanitized fail-closed client-address response. The
-        # caller must be able to distinguish proxy identity failure from
-        # an unavailable shared rate-limit decision.
-        raise
-    except Exception:
+    except Exception as exc:
         # Fail closed: an unavailable shared limiter must not silently
         # downgrade public email endpoints to process-local protection.
+        _log_customer_rate_limit_failure(request, "decision", exc)
         raise HTTPException(
             status_code=503,
             detail="Customer abuse protection is temporarily unavailable",
@@ -408,6 +411,26 @@ if not logger.handlers:
     _handler = logging.StreamHandler()
     _handler.setFormatter(logging.Formatter("%(message)s"))
     logger.addHandler(_handler)
+
+
+def _log_customer_rate_limit_failure(
+    request: Request,
+    phase: Literal["initialization", "client_ip", "decision"],
+    exc: Exception,
+) -> None:
+    """Emit phase-only diagnostics without request data or exception messages."""
+    payload = {
+        "event_type": "customer_rate_limit_failure",
+        "phase": phase,
+        "exception_type": type(exc).__name__,
+    }
+    try:
+        logger.error(
+            json.dumps(payload, separators=(",", ":"), sort_keys=True)
+        )
+    except Exception:
+        # Diagnostics must never change the fail-closed request outcome.
+        pass
 
 
 def _log_security_event(
