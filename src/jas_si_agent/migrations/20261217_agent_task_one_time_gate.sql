@@ -57,17 +57,38 @@ CREATE POLICY jas_si_agent_one_time_gate_owner_all
     ON public.jas_si_agent_one_time_gate FOR ALL
     TO jas_si_agent_task_owner USING (true) WITH CHECK (true);
 
--- The 24-hour expiry is a backstop. Explicit closure is still required after
--- the single Worker and independent Verifier passes.
-INSERT INTO public.jas_si_agent_one_time_gate (
-    gate_id,state,expires_at,allowed_task_type,allowed_repository,
-    allowed_commit_sha,allowed_path
-) VALUES (
-    1,'open',clock_timestamp()+interval '24 hours','github.read_repository',
-    'jainulabedinshawon/JAS-SI',
-    '0308dfb86448b9f69cf810f8f7291630680f3cc4','README.md'
-)
-ON CONFLICT (gate_id) DO NOTHING;
+-- Provisioning is deliberately separate from migration replay because the
+-- exact immutable commit and single allowed path are supplied by the approved
+-- Staging task scope. No gate is opened by merely applying this migration.
+SET LOCAL ROLE jas_si_agent_task_owner;
+
+CREATE OR REPLACE FUNCTION public.jas_si_agent_one_time_gate_open(
+    p_commit_sha text,
+    p_path text,
+    p_ttl_minutes integer DEFAULT 60
+) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $function$
+BEGIN
+    IF p_commit_sha IS NULL OR p_commit_sha !~ '^[0-9a-f]{40}$'
+       OR p_path IS NULL OR length(p_path) NOT BETWEEN 1 AND 500
+       OR p_path LIKE '/%' OR p_path LIKE '%\\%'
+       OR p_path ~ '(^|/)\.\.?(/|$)' OR position(chr(0) in p_path)>0
+       OR p_ttl_minutes IS NULL OR p_ttl_minutes NOT BETWEEN 1 AND 60 THEN
+        RAISE EXCEPTION 'Invalid one-time Staging gate scope'
+            USING ERRCODE='22023';
+    END IF;
+    INSERT INTO public.jas_si_agent_one_time_gate (
+        gate_id,state,expires_at,allowed_task_type,allowed_repository,
+        allowed_commit_sha,allowed_path
+    ) VALUES (
+        1,'open',clock_timestamp()+make_interval(mins=>p_ttl_minutes),
+        'github.read_repository','jainulabedinshawon/JAS-SI',
+        p_commit_sha,p_path
+    );
+    RETURN true;
+END;
+$function$;
+
 
 SET LOCAL ROLE jas_si_agent_task_owner;
 
