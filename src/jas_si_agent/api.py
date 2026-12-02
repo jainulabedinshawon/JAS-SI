@@ -369,6 +369,11 @@ def _enforce_customer_email_rate_limit(request: Request) -> None:
             limit=_CUSTOMER_EMAIL_LIMIT,
             window_seconds=_CUSTOMER_EMAIL_WINDOW_SECONDS,
         )
+    except HTTPException:
+        # Preserve the sanitized fail-closed client-address response. The
+        # caller must be able to distinguish proxy identity failure from
+        # an unavailable shared rate-limit decision.
+        raise
     except Exception:
         # Fail closed: an unavailable shared limiter must not silently
         # downgrade public email endpoints to process-local protection.
