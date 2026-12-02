@@ -399,6 +399,28 @@ class TestCustomerIdentityApi(unittest.TestCase):
         self.assertIn("create-key", response.text)
         self.assertIn("usage-events", response.text)
 
+    def test_agent_task_write_scope_is_visible_only_for_preview_one_time_gate(self):
+        preview_settings = replace(
+            api.settings,
+            environment="preview",
+            agent_task_one_time_gate_enabled=True,
+        )
+        with patch.object(api, "settings", preview_settings):
+            preview = self.client.get("/customer")
+        self.assertIn('value="agent:tasks:write"', preview.text)
+        self.assertIn("one-time gate", preview.text)
+
+        for environment, gate_enabled in (("preview", False), ("production", True)):
+            restricted_settings = replace(
+                api.settings,
+                environment=environment,
+                agent_task_one_time_gate_enabled=gate_enabled,
+            )
+            with patch.object(api, "settings", restricted_settings):
+                restricted = self.client.get("/customer")
+            self.assertNotIn('value="agent:tasks:write"', restricted.text)
+            self.assertNotIn("JAS-SI_PREVIEW_AGENT_TASK_SCOPE", restricted.text)
+
 
     def test_vercel_preserved_client_ip_takes_precedence_over_generic_forwarded_header(self):
         request = SimpleNamespace(
