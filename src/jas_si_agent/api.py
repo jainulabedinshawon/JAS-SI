@@ -1230,7 +1230,21 @@ def _send_customer_link_safely(
 @app.get("/customer", response_class=HTMLResponse, include_in_schema=False)
 def customer_portal() -> HTMLResponse:
     """Serve the standalone JAS-SI customer sign-up and sign-in portal."""
-    return HTMLResponse(content=CUSTOMER_PORTAL_HTML)
+    portal_html = CUSTOMER_PORTAL_HTML
+    preview_task_scope = (
+        '<option value="agent:tasks:write">Submit Staging Agent task (one-time gate)</option>'
+    )
+    if settings.environment == "preview" and settings.agent_task_one_time_gate_enabled:
+        portal_html = portal_html.replace(
+            "<!-- JAS-SI_PREVIEW_AGENT_TASK_SCOPE -->",
+            preview_task_scope,
+        )
+    else:
+        portal_html = portal_html.replace(
+            "<!-- JAS-SI_PREVIEW_AGENT_TASK_SCOPE -->",
+            "",
+        )
+    return HTMLResponse(content=portal_html)
 
 
 @app.post("/v1/customer/register", status_code=202)
