@@ -200,6 +200,9 @@ GRANT EXECUTE ON FUNCTION public.jas_si_agent_one_time_gate_open(uuid,text,text,
 GRANT EXECUTE ON FUNCTION public.jas_si_agent_task_create_with_one_time_gate(
     uuid,uuid,bytea,text,bytea,text,jsonb,integer
 ) TO jas_si_runtime;
+REVOKE EXECUTE ON FUNCTION public.jas_si_agent_task_create(
+    uuid,uuid,bytea,text,bytea,text,jsonb,integer
+) FROM jas_si_runtime;
 GRANT EXECUTE ON FUNCTION public.jas_si_agent_one_time_gate_close()
     TO neondb_owner;
 
@@ -233,7 +236,9 @@ BEGIN
        OR pg_catalog.has_function_privilege('jas_si_runtime',
           'public.jas_si_agent_one_time_gate_open(uuid,text,text,integer)','EXECUTE')
        OR pg_catalog.has_function_privilege('jas_si_runtime',
-          'public.jas_si_agent_one_time_gate_close()','EXECUTE') THEN
+          'public.jas_si_agent_one_time_gate_close()','EXECUTE')
+       OR pg_catalog.has_function_privilege('jas_si_runtime',
+          'public.jas_si_agent_task_create(uuid,uuid,bytea,text,bytea,text,jsonb,integer)','EXECUTE') THEN
         RAISE EXCEPTION 'Runtime role has direct gate administration authority';
     END IF;
 END
