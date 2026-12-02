@@ -547,5 +547,43 @@ class TestCustomerIdentityApi(unittest.TestCase):
 
 
 
+    def test_customer_rate_limit_initialization_logs_only_sanitized_sqlstate(self):
+        self.limiter_patch.stop()
+        request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
+
+        class FakeDatabaseError(Exception):
+            sqlstate = "28P01"
+
+        def fail_schema():
+            try:
+                raise FakeDatabaseError("password=must-never-be-logged")
+            except FakeDatabaseError as database_error:
+                raise api.CustomerRateLimitError(
+                    "Customer rate-limit schema verification failed"
+                ) from database_error
+
+        limiter = SimpleNamespace(verify_schema=fail_schema)
+        with patch.object(
+            api,
+            "settings",
+            replace(
+                api.settings,
+                customer_database_url="postgresql://customer:secret@localhost/neondb",
+                customer_token_pepper=b"p" * 32,
+            ),
+        ), patch.object(
+            api, "PostgresCustomerRateLimiter", return_value=limiter
+        ), self.assertLogs(api.logger, level="ERROR") as captured:
+            with self.assertRaises(api.HTTPException) as raised:
+                api._get_customer_rate_limiter(request)
+
+        self.assertEqual(raised.exception.status_code, 503)
+        diagnostic = "\\n".join(captured.output)
+        self.assertIn('"database_sqlstate":"28P01"', diagnostic)
+        self.assertIn('"cause_type":"FakeDatabaseError"', diagnostic)
+        self.assertNotIn("must-never-be-logged", diagnostic)
+        self.assertNotIn("customer:secret", diagnostic)
+
+
 if __name__ == "__main__":
     unittest.main()
