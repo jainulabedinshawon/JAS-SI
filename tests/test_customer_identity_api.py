@@ -461,16 +461,54 @@ class TestCustomerIdentityApi(unittest.TestCase):
         )
         self.assertEqual(self.sender.sent, [])
 
-    def test_shared_rate_limit_failure_fails_closed_before_sending_email(self):
+    def test_shared_rate_limit_failure_fails_closed_and_logs_only_safe_diagnostics(self):
         self.limiter.check = lambda *args, **kwargs: (_ for _ in ()).throw(
-            RuntimeError("database unavailable")
+            RuntimeError(
+                "database unavailable for user@example.test at 198.51.100.44 "
+                "postgresql://user:secret@example.test/db"
+            )
         )
-        response = self.client.post(
-            "/v1/customer/login",
-            json={"email": "user@example.test"},
-        )
+        with self.assertLogs(api.logger, level="ERROR") as captured:
+            response = self.client.post(
+                "/v1/customer/login",
+                json={"email": "user@example.test"},
+            )
         self.assertEqual(response.status_code, 503)
         self.assertEqual(self.sender.sent, [])
+        diagnostic = "\\n".join(captured.output)
+        self.assertIn('"event_type":"customer_rate_limit_failure"', diagnostic)
+        self.assertIn('"phase":"decision"', diagnostic)
+        self.assertIn('"exception_type":"RuntimeError"', diagnostic)
+        self.assertNotIn("user@example.test", diagnostic)
+        self.assertNotIn("198.51.100.44", diagnostic)
+        self.assertNotIn("secret", diagnostic)
+        self.assertNotIn("database unavailable", diagnostic)
+
+    def test_customer_rate_limit_initialization_logs_only_exception_type(self):
+        request = SimpleNamespace(
+            app=SimpleNamespace(state=SimpleNamespace())
+        )
+        with patch.object(
+            api,
+            "settings",
+            replace(
+                api.settings,
+                customer_database_url="postgresql://customer:secret@localhost/neondb",
+                customer_token_pepper=b"p" * 32,
+            ),
+        ), patch.object(
+            api,
+            "PostgresCustomerRateLimiter",
+            side_effect=RuntimeError("password=super-secret"),
+        ), self.assertLogs(api.logger, level="ERROR") as captured:
+            with self.assertRaises(api.HTTPException) as raised:
+                api._get_customer_rate_limiter(request)
+        self.assertEqual(raised.exception.status_code, 503)
+        diagnostic = "\\n".join(captured.output)
+        self.assertIn('"phase":"initialization"', diagnostic)
+        self.assertIn('"exception_type":"RuntimeError"', diagnostic)
+        self.assertNotIn("super-secret", diagnostic)
+        self.assertNotIn("customer:secret", diagnostic)
 
 
     def test_usage_boundary_cache_is_bound_to_exact_store_instance(self):
