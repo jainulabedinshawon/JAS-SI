@@ -69,7 +69,7 @@ BEGIN
        OR p_commit_sha IS NULL OR p_commit_sha !~ '^[0-9a-f]{40}$'
        OR p_path IS NULL OR pg_catalog.length(p_path) NOT BETWEEN 1 AND 500
        OR pg_catalog.left(p_path,1)='/'
-       OR pg_catalog.position(pg_catalog.chr(92) in p_path)>0
+       OR pg_catalog.strpos(p_path,pg_catalog.chr(92))>0
        OR p_path ~ '(^|/)\.\.?(/|$)'
        OR p_ttl_minutes IS NULL OR p_ttl_minutes NOT BETWEEN 1 AND 60 THEN
         RAISE EXCEPTION 'Invalid one-time Staging gate scope'
