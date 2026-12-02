@@ -138,7 +138,7 @@ A subsequent read-only Neon Staging catalog audit found that `jas_si_provisioner
 The forward-only migration `20261204a_api_key_provisioner_select_policy_cleanup.sql` drops this policy and fails closed if any Provisioner SELECT/ALL policy remains on `jas_si_api_keys`. It does not grant privileges or change rows. The migration is included in the canonical clean replay sequence, and the PostgreSQL integration fixture asserts policy absence and idempotent reapplication.
 
 - Code and regression coverage: **IMPLEMENTED** on PR #203; PR remains Draft and unmerged.
-- Exact-head CI at `fd0ca4a5b07ac401a4b5ad10f0f9a351a8f66fca`: **TESTED** — 11/11 PR workflow runs completed successfully. The dedicated PostgreSQL 16 Provisioner ACL job ran 8 tests and reported OK; the canonical PostgreSQL 16 clean migration replay and PostgreSQL audit integration jobs also succeeded.
+- Exact-head CI at `7e09bcdb66503fa032e0b5c93a77e9e091a8fd75`: **TESTED** — 11/11 PR workflow runs completed successfully (2026-12-02). The PostgreSQL 16 Provisioner ACL regression job and canonical PostgreSQL 16 clean migration replay both succeeded. This evidence applies only to this exact PR head; any subsequent commit requires fresh exact-head CI.
 - Neon Staging: **NOT APPLIED**. The last read-only catalog check still found the permissive SELECT policy; direct Provisioner SELECT privilege remains absent.
 - Neon Production: no migration applied as part of this repair.
 - Live application behavior after this forward repair: **NOT VERIFIED**.
