@@ -55,6 +55,7 @@ CREATE POLICY jas_si_agent_one_time_gate_owner_all
     TO jas_si_agent_task_owner USING (true) WITH CHECK (true);
 
 -- The exact task scope is provisioned separately after migration replay.
+GRANT CREATE ON SCHEMA public TO jas_si_agent_task_owner;
 SET LOCAL ROLE jas_si_agent_task_owner;
 
 CREATE FUNCTION public.jas_si_agent_one_time_gate_open(
@@ -193,8 +194,6 @@ REVOKE ALL ON FUNCTION public.jas_si_agent_task_create_with_one_time_gate(
 ) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.jas_si_agent_one_time_gate_close() FROM PUBLIC;
 
-RESET ROLE;
-
 GRANT EXECUTE ON FUNCTION public.jas_si_agent_one_time_gate_open(uuid,text,text,integer)
     TO neondb_owner;
 GRANT EXECUTE ON FUNCTION public.jas_si_agent_task_create_with_one_time_gate(
@@ -202,6 +201,9 @@ GRANT EXECUTE ON FUNCTION public.jas_si_agent_task_create_with_one_time_gate(
 ) TO jas_si_runtime;
 GRANT EXECUTE ON FUNCTION public.jas_si_agent_one_time_gate_close()
     TO neondb_owner;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA public FROM jas_si_agent_task_owner;
 
 DO $block$
 BEGIN
