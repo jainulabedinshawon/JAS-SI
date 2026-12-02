@@ -126,6 +126,18 @@ class FakeCustomerEmailSender:
 
 
 class TestCustomerIdentityApi(unittest.TestCase):
+    def test_customer_runtime_dsn_preserves_existing_options_and_forces_runtime_role(self):
+        from psycopg.conninfo import conninfo_to_dict
+
+        dsn = (
+            "postgresql://customer_login:secret@localhost/neondb"
+            "?sslmode=require&options=-c%20application_name%3Djas-si"
+        )
+        parsed = conninfo_to_dict(api._customer_runtime_dsn(dsn))
+        self.assertEqual(parsed["sslmode"], "require")
+        self.assertIn("-c application_name=jas-si", parsed["options"])
+        self.assertIn("-c role=jas_si_customer_runtime", parsed["options"])
+
     def setUp(self):
         # Customer-route tests exercise endpoint behavior with the explicit
         # in-process test limiter, never Preview/Production fail-closed mode.
