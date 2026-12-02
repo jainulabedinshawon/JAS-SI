@@ -183,6 +183,9 @@ BEGIN
 END;
 $function$;
 
+REVOKE ALL ON FUNCTION public.jas_si_agent_one_time_gate_open(text,text,integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.jas_si_agent_one_time_gate_open(text,text,integer)
+    TO neondb_owner;
 REVOKE ALL ON FUNCTION public.jas_si_agent_task_create_with_one_time_gate(
     uuid,uuid,bytea,text,bytea,text,jsonb,integer
 ) FROM PUBLIC;
