@@ -27,6 +27,80 @@ class TestAgentTaskStoreValidation(unittest.TestCase):
             max_attempts=3,
         )
 
+    def test_one_time_gate_schema_verification_allows_only_gated_create_routine(self):
+        class FakeCursor:
+            def __init__(self, rows):
+                self.rows = iter(rows)
+                self.calls = []
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def execute(self, query, params=None):
+                self.calls.append((query, params))
+
+            def fetchone(self):
+                return next(self.rows)
+
+        cursor = FakeCursor([(True,) * 17, (True,) * 9])
+        connection = type("Connection", (), {
+            "__enter__": lambda self: self,
+            "__exit__": lambda self, *args: False,
+            "cursor": lambda self: cursor,
+        })()
+        psycopg = ModuleType("psycopg")
+        psycopg.connect = lambda dsn: connection
+        store = PostgresAgentTaskStore("postgresql://test-only", one_time_gate=True)
+
+        with patch.dict(sys.modules, {"psycopg": psycopg}):
+            self.assertTrue(store.verify_schema())
+
+        self.assertEqual(len(cursor.calls), 2)
+        self.assertEqual(cursor.calls[0][1], (True,))
+        self.assertIn("(%s OR pg_catalog.has_function_privilege", cursor.calls[0][0])
+        self.assertIn(
+            "NOT pg_catalog.has_function_privilege",
+            cursor.calls[1][0],
+        )
+        self.assertIn(
+            "public.jas_si_agent_task_create(uuid,uuid,bytea,text,bytea,text,jsonb,integer)",
+            cursor.calls[1][0],
+        )
+
+    def test_one_time_gate_schema_verification_rejects_direct_create_grant(self):
+        class FakeCursor:
+            def __init__(self):
+                self.rows = iter([(True,) * 17, (True, True, False, True, True, True, True, True, True)])
+                self.calls = []
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def execute(self, query, params=None):
+                self.calls.append((query, params))
+
+            def fetchone(self):
+                return next(self.rows)
+
+        cursor = FakeCursor()
+        connection = type("Connection", (), {
+            "__enter__": lambda self: self,
+            "__exit__": lambda self, *args: False,
+            "cursor": lambda self: cursor,
+        })()
+        psycopg = ModuleType("psycopg")
+        psycopg.connect = lambda dsn: connection
+        store = PostgresAgentTaskStore("postgresql://test-only", one_time_gate=True)
+
+        with patch.dict(sys.modules, {"psycopg": psycopg}):
+            self.assertFalse(store.verify_schema())
+
     def test_rejects_empty_dsn(self):
         with self.assertRaises(ValueError):
             PostgresAgentTaskStore(" ")
