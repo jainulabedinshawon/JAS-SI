@@ -18,6 +18,31 @@ from jas_si_agent.config import Settings
 
 
 class TestTrustedAnchorEnvironmentConfig(unittest.TestCase):
+    def test_one_time_agent_task_gate_is_disabled_by_default(self) -> None:
+        with patch.dict(os.environ, {}, clear=True):
+            settings = Settings.from_env()
+        self.assertFalse(settings.agent_task_one_time_gate_enabled)
+
+    def test_one_time_agent_task_gate_requires_explicit_boolean_setting(self) -> None:
+        with patch.dict(
+            os.environ,
+            {"JAS_SI_AGENT_TASK_ONE_TIME_GATE_ENABLED": "true"},
+            clear=True,
+        ):
+            settings = Settings.from_env()
+        self.assertTrue(settings.agent_task_one_time_gate_enabled)
+
+    def test_invalid_one_time_agent_task_gate_setting_fails_closed(self) -> None:
+        with patch.dict(
+            os.environ,
+            {"JAS_SI_AGENT_TASK_ONE_TIME_GATE_ENABLED": "sometimes"},
+            clear=True,
+        ):
+            with self.assertRaisesRegex(
+                ValueError, "JAS_SI_AGENT_TASK_ONE_TIME_GATE_ENABLED must be a boolean"
+            ):
+                Settings.from_env()
+
     def test_github_capability_workload_identity_registry_is_optional(self) -> None:
         with patch.dict(os.environ, {}, clear=True):
             settings = Settings.from_env()
