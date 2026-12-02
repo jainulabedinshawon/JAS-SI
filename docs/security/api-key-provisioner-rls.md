@@ -131,3 +131,16 @@ The canonical migration replay workflow includes these three migrations in depen
 ### Scope
 
 No other Production object, data, credential, branch protection, or deployment was changed during this verification. These findings do not change the separate status of the Agent Worker/Verifier runtime, GitHub Broker deployment, customer API integration, or overall JAS-SI Production readiness.
+## Forward repair — obsolete Provisioner API-key SELECT policy (2026-12-02)
+
+A subsequent read-only Neon Staging catalog audit found that `jas_si_provisioner_api_key_select` still exists with `USING (true)`, even though the provisioner currently has neither table-level nor column-level SELECT privilege on `jas_si_api_keys`. The policy is therefore not currently an effective SELECT grant, but it is an unnecessary permissive policy that could become relevant if privileges drift.
+
+The forward-only migration `20261204a_api_key_provisioner_select_policy_cleanup.sql` drops this policy and fails closed if any Provisioner SELECT/ALL policy remains on `jas_si_api_keys`. It does not grant privileges or change rows. The migration is included in the canonical clean replay sequence, and the PostgreSQL integration fixture asserts policy absence and idempotent reapplication.
+
+- Code and regression coverage: **IMPLEMENTED** on PR #203; PR remains Draft and unmerged.
+- Exact-head CI at `fd0ca4a5b07ac401a4b5ad10f0f9a351a8f66fca`: **TESTED** — 11/11 PR workflow runs completed successfully. The dedicated PostgreSQL 16 Provisioner ACL job ran 8 tests and reported OK; the canonical PostgreSQL 16 clean migration replay and PostgreSQL audit integration jobs also succeeded.
+- Neon Staging: **NOT APPLIED**. The last read-only catalog check still found the permissive SELECT policy; direct Provisioner SELECT privilege remains absent.
+- Neon Production: no migration applied as part of this repair.
+- Live application behavior after this forward repair: **NOT VERIFIED**.
+
+Do not mark this policy cleanup Staging Verified until the migration is applied to the Staging branch under an explicitly approved operation and an independent catalog query confirms that no Provisioner SELECT/ALL policy remains. Production remains separately gated.
