@@ -207,6 +207,28 @@ def initialize_security_event_store() -> None:
             "Shared API rate-limit readiness check failed; startup denied"
         ) from exc
 
+    # Task submission remains closed unless the explicit one-time gate is
+    # enabled in a Preview deployment and its database-owned boundary verifies.
+    app.state.agent_task_submission_enabled = False
+    if settings.agent_task_one_time_gate_enabled:
+        if settings.environment != "preview":
+            raise RuntimeError(
+                "One-time agent task gate may only be enabled in Preview"
+            )
+        try:
+            gated_task_store = PostgresAgentTaskStore(
+                settings.database_url,
+                one_time_gate=True,
+            )
+            if gated_task_store.verify_schema() is not True:
+                raise RuntimeError("One-time agent task gate database boundary is not ready")
+        except Exception as exc:
+            raise RuntimeError(
+                "One-time agent task gate readiness check failed; startup denied"
+            ) from exc
+        app.state.agent_task_store = gated_task_store
+        app.state.agent_task_submission_enabled = True
+
     app.state.security_event_store = store
     app.state.usage_meter = usage_meter
     app.state.api_rate_limiter = api_rate_limiter
@@ -1577,7 +1599,10 @@ def _get_agent_task_store(request: Request) -> PostgresAgentTaskStore:
     if not settings.database_url:
         raise HTTPException(status_code=503, detail="Agent task storage is not configured")
     try:
-        store = PostgresAgentTaskStore(settings.database_url)
+        store = PostgresAgentTaskStore(
+            settings.database_url,
+            one_time_gate=settings.agent_task_one_time_gate_enabled is True,
+        )
         if store.verify_schema() is not True:
             raise RuntimeError("Agent task database routines are not ready")
         request.app.state.agent_task_store = store
