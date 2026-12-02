@@ -12,7 +12,10 @@ BEGIN
           FROM pg_catalog.pg_policies
          WHERE schemaname = 'public'
            AND tablename = 'jas_si_api_keys'
-           AND 'jas_si_provisioner' = ANY(roles)
+           AND (
+               'jas_si_provisioner' = ANY(roles)
+               OR 'public' = ANY(roles)
+           )
            AND cmd IN ('SELECT', 'ALL')
     ) THEN
         RAISE EXCEPTION
