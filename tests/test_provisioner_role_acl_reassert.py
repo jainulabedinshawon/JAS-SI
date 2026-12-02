@@ -143,6 +143,20 @@ class TestProvisionerRoleAclReassert(unittest.TestCase):
             """)
             self.assertEqual(cur.fetchone(), (0,))
 
+    def test_select_policy_cleanup_fails_closed_on_public_select_policy(self):
+        migration = ROOT / "src/jas_si_agent/migrations/20261204a_api_key_provisioner_select_policy_cleanup.sql"
+        with psycopg.connect(self.dsn) as conn, conn.cursor() as cur:
+            cur.execute("""
+                CREATE POLICY jas_si_test_public_api_key_select
+                    ON public.jas_si_api_keys FOR SELECT TO PUBLIC
+                    USING (true)
+            """)
+            cur.execute("SAVEPOINT before_public_policy_assertion")
+            with self.assertRaises(psycopg.Error):
+                cur.execute(migration.read_text())
+            cur.execute("ROLLBACK TO SAVEPOINT before_public_policy_assertion")
+            cur.execute("DROP POLICY jas_si_test_public_api_key_select ON public.jas_si_api_keys")
+
     def test_migration_is_idempotent(self):
         migration = ROOT / "src/jas_si_agent/migrations/20261201b_api_key_provisioner_tenant_column_acl_reassert.sql"
         with psycopg.connect(self.dsn) as conn, conn.cursor() as cur:
