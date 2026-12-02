@@ -138,6 +138,7 @@ jobs:
               "20261202_github_webhook_inbox.sql",
               "20261203_api_key_provisioner_rls_policies.sql",
               "20261204_api_key_provisioner_role_acl_reassert.sql",
+              "20261204a_api_key_provisioner_select_policy_cleanup.sql",
               "20261201b_api_key_provisioner_tenant_column_acl_reassert.sql",
               "20261130a_general_runtime_default_acl_boundary.sql",
               "20261201_agent_task_verifier_inconclusive_lifecycle.sql",
