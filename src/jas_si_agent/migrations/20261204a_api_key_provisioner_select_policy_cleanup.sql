@@ -1,6 +1,6 @@
 -- Remove the obsolete allow-all SELECT policy for the API-key provisioner.
 -- The provisioner only appends API-key rows; it must never enumerate key rows.
--- A missing table/policy is tolerated so this migration is safe to replay.
+-- A missing policy is tolerated; the canonical replay creates the table first.
 
 DROP POLICY IF EXISTS jas_si_provisioner_api_key_select
     ON public.jas_si_api_keys;
