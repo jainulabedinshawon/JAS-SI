@@ -151,6 +151,7 @@ jobs:
               "20261204_agent_task_review_tenant_pair_fk.sql",
               "20261213_agent_task_db_principal_binding.sql",
               "20261214_agent_login_set_role_boundary.sql",
+              "20261217_agent_task_one_time_gate.sql",
           )
           missing_agent_runtime_migrations = [
               name for name in required_agent_runtime_migrations
