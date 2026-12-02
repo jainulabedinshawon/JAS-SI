@@ -76,11 +76,11 @@ class PostgresAgentTaskStore:
                      pg_catalog.to_regprocedure('public.jas_si_agent_task_create(uuid,uuid,bytea,text,bytea,text,jsonb,integer)') IS NOT NULL,
                      pg_catalog.to_regprocedure('public.jas_si_agent_task_get(uuid,bytea,uuid)') IS NOT NULL,
                      pg_catalog.to_regprocedure('public.jas_si_agent_task_cancel(uuid,bytea,uuid)') IS NOT NULL,
-                     pg_catalog.has_function_privilege(
+                     (%s OR pg_catalog.has_function_privilege(
                        session_user,
                        'public.jas_si_agent_task_create(uuid,uuid,bytea,text,bytea,text,jsonb,integer)',
                        'EXECUTE'
-                     ),
+                     )),
                      pg_catalog.has_function_privilege(
                        session_user,
                        'public.jas_si_agent_task_get(uuid,bytea,uuid)',
@@ -114,7 +114,8 @@ class PostgresAgentTaskStore:
                      ),
                      NOT pg_catalog.has_any_column_privilege(
                        session_user,'public.jas_si_agent_tasks','UPDATE'
-                     )
+                        (self._one_time_gate,),
+             )
                 """
             )
             row = cursor.fetchone()
@@ -130,6 +131,11 @@ class PostgresAgentTaskStore:
                            'EXECUTE'
                          ),
                          NOT pg_catalog.has_function_privilege(
+                           session_user,
+                           'public.jas_si_agent_task_create(uuid,uuid,bytea,text,bytea,text,jsonb,integer)',
+                           'EXECUTE'
+                         ),
+                          NOT pg_catalog.has_function_privilege(
                            session_user,
                            'public.jas_si_agent_one_time_gate_open(uuid,text,text,integer)',
                            'EXECUTE'
