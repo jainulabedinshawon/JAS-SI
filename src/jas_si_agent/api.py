@@ -424,6 +424,20 @@ def _log_customer_rate_limit_failure(
         "phase": phase,
         "exception_type": type(exc).__name__,
     }
+    # Expose only PostgreSQL's five-character SQLSTATE and exception class.
+    # Never log exception text, connection details, parameters, or request data.
+    cause = exc.__cause__ or exc.__context__
+    for _ in range(4):
+        if cause is None:
+            break
+        cause_type = type(cause).__name__
+        if cause_type:
+            payload["cause_type"] = cause_type
+        sqlstate = getattr(cause, "sqlstate", None)
+        if isinstance(sqlstate, str) and re.fullmatch(r"[0-9A-Z]{5}", sqlstate):
+            payload["database_sqlstate"] = sqlstate
+            break
+        cause = cause.__cause__ or cause.__context__
     try:
         logger.error(
             json.dumps(payload, separators=(",", ":"), sort_keys=True)
