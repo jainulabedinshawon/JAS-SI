@@ -114,9 +114,9 @@ class PostgresAgentTaskStore:
                      ),
                      NOT pg_catalog.has_any_column_privilege(
                        session_user,'public.jas_si_agent_tasks','UPDATE'
-                        (self._one_time_gate,),
-             )
-                """
+                     )
+                 """,
+                (self._one_time_gate,),
             )
             row = cursor.fetchone()
             if self._one_time_gate:
