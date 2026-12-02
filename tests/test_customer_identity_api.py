@@ -429,6 +429,26 @@ class TestCustomerIdentityApi(unittest.TestCase):
 
 
 
+    def test_trusted_client_ip_failure_is_preserved_before_sending_email(self):
+        with patch.object(
+            api,
+            "_customer_client_ip",
+            side_effect=api.HTTPException(
+                status_code=503,
+                detail="Trusted customer client address is unavailable",
+            ),
+        ):
+            response = self.client.post(
+                "/v1/customer/login",
+                json={"email": "user@example.test"},
+            )
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            response.json()["detail"],
+            "Trusted customer client address is unavailable",
+        )
+        self.assertEqual(self.sender.sent, [])
+
     def test_shared_rate_limit_failure_fails_closed_before_sending_email(self):
         self.limiter.check = lambda *args, **kwargs: (_ for _ in ()).throw(
             RuntimeError("database unavailable")
