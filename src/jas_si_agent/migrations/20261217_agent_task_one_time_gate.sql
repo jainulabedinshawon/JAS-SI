@@ -23,7 +23,7 @@ BEGIN
 END
 $block$;
 
-CREATE TABLE public.jas_si_agent_one_time_gate (
+CREATE TABLE IF NOT EXISTS public.jas_si_agent_one_time_gate (
     gate_id smallint PRIMARY KEY CHECK (gate_id = 1),
     state text NOT NULL CHECK (state IN ('open','consumed','closed')),
     expires_at timestamptz NOT NULL,
@@ -50,6 +50,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.jas_si_agent_one_time_gate
     TO jas_si_agent_task_owner;
 ALTER TABLE public.jas_si_agent_one_time_gate ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.jas_si_agent_one_time_gate FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS jas_si_agent_one_time_gate_owner_all ON public.jas_si_agent_one_time_gate;
 CREATE POLICY jas_si_agent_one_time_gate_owner_all
     ON public.jas_si_agent_one_time_gate FOR ALL
     TO jas_si_agent_task_owner USING (true) WITH CHECK (true);
@@ -58,7 +59,7 @@ CREATE POLICY jas_si_agent_one_time_gate_owner_all
 GRANT CREATE ON SCHEMA public TO jas_si_agent_task_owner;
 SET LOCAL ROLE jas_si_agent_task_owner;
 
-CREATE FUNCTION public.jas_si_agent_one_time_gate_open(
+CREATE OR REPLACE FUNCTION public.jas_si_agent_one_time_gate_open(
     p_api_key_id uuid,
     p_commit_sha text,
     p_path text,
@@ -88,7 +89,7 @@ BEGIN
 END;
 $function$;
 
-CREATE FUNCTION public.jas_si_agent_task_create_with_one_time_gate(
+CREATE OR REPLACE FUNCTION public.jas_si_agent_task_create_with_one_time_gate(
     p_task_id uuid,
     p_api_key_id uuid,
     p_candidate_digest bytea,
@@ -167,7 +168,7 @@ BEGIN
 END;
 $function$;
 
-CREATE FUNCTION public.jas_si_agent_one_time_gate_close()
+CREATE OR REPLACE FUNCTION public.jas_si_agent_one_time_gate_close()
 RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $function$
 DECLARE v_state text;
