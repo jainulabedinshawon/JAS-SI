@@ -485,6 +485,9 @@ class TestCustomerIdentityApi(unittest.TestCase):
         self.assertNotIn("database unavailable", diagnostic)
 
     def test_customer_rate_limit_initialization_logs_only_exception_type(self):
+        # setUp normally stubs the helper for endpoint tests; exercise the
+        # real constructor/verification boundary in this focused test.
+        self.limiter_patch.stop()
         request = SimpleNamespace(
             app=SimpleNamespace(state=SimpleNamespace())
         )
@@ -504,7 +507,7 @@ class TestCustomerIdentityApi(unittest.TestCase):
             with self.assertRaises(api.HTTPException) as raised:
                 api._get_customer_rate_limiter(request)
         self.assertEqual(raised.exception.status_code, 503)
-        diagnostic = "\\n".join(captured.output)
+        diagnostic = "\n".join(captured.output)
         self.assertIn('"phase":"initialization"', diagnostic)
         self.assertIn('"exception_type":"RuntimeError"', diagnostic)
         self.assertNotIn("super-secret", diagnostic)
