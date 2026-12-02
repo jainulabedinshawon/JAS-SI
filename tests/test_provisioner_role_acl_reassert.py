@@ -38,6 +38,7 @@ class TestProvisionerRoleAclReassert(unittest.TestCase):
             "20261121_security_audit_writer_boundary.sql",
             "20261203_api_key_provisioner_rls_policies.sql",
             "20261204_api_key_provisioner_role_acl_reassert.sql",
+            "20261204a_api_key_provisioner_select_policy_cleanup.sql",
             "20261201b_api_key_provisioner_tenant_column_acl_reassert.sql",
         ]
         with psycopg.connect(cls.dsn) as conn, conn.cursor() as cur:
@@ -114,6 +115,34 @@ class TestProvisionerRoleAclReassert(unittest.TestCase):
                    AND 'jas_si_provisioner'=ANY(roles) AND cmd IN ('INSERT','ALL')
             """)
             self.assertEqual(cur.fetchone(), (0,))
+
+    def test_api_key_table_has_no_provisioner_select_or_all_policy(self):
+        with psycopg.connect(self.dsn) as conn, conn.cursor() as cur:
+            cur.execute("""
+                SELECT count(*)
+                  FROM pg_catalog.pg_policies
+                 WHERE schemaname='public'
+                   AND tablename='jas_si_api_keys'
+                   AND 'jas_si_provisioner'=ANY(roles)
+                   AND cmd IN ('SELECT','ALL')
+            """)
+            self.assertEqual(cur.fetchone(), (0,))
+
+    def test_select_policy_cleanup_migration_is_idempotent(self):
+        migration = ROOT / "src/jas_si_agent/migrations/20261204a_api_key_provisioner_select_policy_cleanup.sql"
+        with psycopg.connect(self.dsn) as conn, conn.cursor() as cur:
+            sql = migration.read_text()
+            cur.execute(sql)
+            cur.execute(sql)
+            cur.execute("""
+                SELECT count(*) FROM pg_catalog.pg_policies
+                 WHERE schemaname='public'
+                   AND tablename='jas_si_api_keys'
+                   AND 'jas_si_provisioner'=ANY(roles)
+                   AND cmd IN ('SELECT','ALL')
+            """)
+            self.assertEqual(cur.fetchone(), (0,))
+
     def test_migration_is_idempotent(self):
         migration = ROOT / "src/jas_si_agent/migrations/20261201b_api_key_provisioner_tenant_column_acl_reassert.sql"
         with psycopg.connect(self.dsn) as conn, conn.cursor() as cur:
