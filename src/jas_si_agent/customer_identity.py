@@ -73,14 +73,42 @@ class PostgresCustomerIdentityStore:
         connection = psycopg.connect(self._dsn)
         try:
             with connection.cursor() as cursor:
-                cursor.execute("SELECT session_user")
-                login_row = cursor.fetchone()
-                if not login_row or login_row[0] != "jas_si_customer_identity_login":
+                cursor.execute("SELECT session_user, current_user")
+                identity = cursor.fetchone()
+                if not identity or not identity[0] or identity[0] == "jas_si_customer_runtime":
                     raise CustomerIdentityError("Customer identity database login role is not authorized")
-                cursor.execute("SET LOCAL ROLE jas_si_customer_runtime")
+                cursor.execute(
+                    """SELECT login.rolcanlogin AND NOT login.rolinherit
+                              AND NOT login.rolsuper AND NOT login.rolcreatedb
+                              AND NOT login.rolcreaterole AND NOT login.rolreplication
+                              AND NOT login.rolbypassrls
+                              AND count(membership.roleid) = 1
+                              AND bool_or(
+                                  membership.roleid = runtime.oid
+                                  AND NOT membership.admin_option
+                                  AND NOT membership.inherit_option
+                                  AND membership.set_option
+                              )
+                       FROM pg_roles AS login
+                       CROSS JOIN pg_roles AS runtime
+                       LEFT JOIN pg_auth_members AS membership
+                         ON membership.member = login.oid
+                       WHERE login.rolname = session_user
+                         AND runtime.rolname = 'jas_si_customer_runtime'
+                       GROUP BY login.rolcanlogin, login.rolinherit, login.rolsuper,
+                                login.rolcreatedb, login.rolcreaterole,
+                                login.rolreplication, login.rolbypassrls, runtime.oid"""
+                )
+                membership = cursor.fetchone()
+                if not membership or membership[0] is not True:
+                    raise CustomerIdentityError("Customer identity database login role is not authorized")
+                if identity[1] != "jas_si_customer_runtime":
+                    if identity[1] != identity[0]:
+                        raise CustomerIdentityError("Customer identity database connection has an unexpected active role")
+                    cursor.execute("SET LOCAL ROLE jas_si_customer_runtime")
                 cursor.execute("SELECT session_user, current_user")
                 role_row = cursor.fetchone()
-                if not role_row or role_row[0] != "jas_si_customer_identity_login" or role_row[1] != "jas_si_customer_runtime":
+                if not role_row or role_row[0] != identity[0] or role_row[1] != "jas_si_customer_runtime":
                     raise CustomerIdentityError("Customer identity database runtime role activation failed")
             return connection
         except Exception:
