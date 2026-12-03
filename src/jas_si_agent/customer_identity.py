@@ -125,7 +125,11 @@ class PostgresCustomerIdentityStore:
     def verify_schema(self) -> bool:
         """Fail closed unless connected as the dedicated least-privilege identity role."""
         import psycopg
-        with self._connect(psycopg) as conn, conn.cursor() as cur:
+        try:
+            connection = self._connect(psycopg)
+        except CustomerIdentityError:
+            return False
+        with connection as conn, conn.cursor() as cur:
             cur.execute(
                 """SELECT effective.rolname, effective.rolsuper, effective.rolbypassrls,
                           effective.rolcanlogin,
