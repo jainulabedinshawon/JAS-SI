@@ -210,7 +210,7 @@ class TestCustomerApiKeySecurityBoundary(unittest.TestCase):
         # The hostile custom GUC and SECURITY DEFINER call must share the exact
         # same connection/transaction; a wrapper call on another connection
         # would not test whether caller-controlled session state changes scope.
-        with psycopg.connect(self.key_dsn) as conn, conn.cursor() as cur:
+        with self.registry._connect(psycopg) as conn, conn.cursor() as cur:
             cur.execute(
                 "SELECT pg_catalog.set_config('jas_si.tenant_id', %s, true)",
                 (str(tenant_b),),
@@ -219,7 +219,7 @@ class TestCustomerApiKeySecurityBoundary(unittest.TestCase):
                 cur.execute("SELECT * FROM public.jas_si_api_keys")
             conn.rollback()
 
-        with psycopg.connect(self.key_dsn) as conn, conn.cursor() as cur:
+        with self.registry._connect(psycopg) as conn, conn.cursor() as cur:
             cur.execute(
                 "SELECT pg_catalog.set_config('jas_si.tenant_id', %s, true)",
                 (str(tenant_b),),
@@ -254,7 +254,7 @@ class TestCustomerApiKeySecurityBoundary(unittest.TestCase):
             "jas_si_audit_events", "jas_si_audit_chain_state",
             "jas_si_customer_accounts", "jas_si_customer_auth_tokens", "jas_si_customer_sessions",
         )
-        with psycopg.connect(self.key_dsn) as conn, conn.cursor() as cur:
+        with self.registry._connect(psycopg) as conn, conn.cursor() as cur:
             for table in protected:
                 with self.subTest(table=table):
                     with self.assertRaises(psycopg.errors.InsufficientPrivilege):
