@@ -75,7 +75,7 @@ class TestApiKeyPrimitives(unittest.TestCase):
                     if len(self.calls) == 1: return (self.login, self.login)
                     return (self.login, "jas_si_customer_key_runtime")
                 if self.last.lstrip().startswith("SELECT login.rolcanlogin"):
-                    return (self.login == "jas_si_customer_key_login",)
+                    return (True,)
                 return None
         class Connection:
             def __init__(self, login): self.cursor_instance = Cursor(login); self.closed = False
