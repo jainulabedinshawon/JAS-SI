@@ -254,12 +254,15 @@ class TestCustomerApiKeySecurityBoundary(unittest.TestCase):
             "jas_si_audit_events", "jas_si_audit_chain_state",
             "jas_si_customer_accounts", "jas_si_customer_auth_tokens", "jas_si_customer_sessions",
         )
-        with self.registry._connect(psycopg) as conn, conn.cursor() as cur:
-            for table in protected:
-                with self.subTest(table=table):
+        for table in protected:
+            with self.subTest(table=table):
+                with self.registry._connect(psycopg) as conn, conn.cursor() as cur:
                     with self.assertRaises(psycopg.errors.InsufficientPrivilege):
                         cur.execute(f"SELECT * FROM public.{table} LIMIT 1")
-                    conn.rollback()
+        # Every connection independently activates the customer role; a
+        # failed privilege probe must not be followed by queries in an aborted
+        # transaction or after ROLLBACK has reset SET LOCAL ROLE.
+        with self.registry._connect(psycopg) as conn, conn.cursor() as cur:
             cur.execute("SELECT has_function_privilege(current_user,'public.customer_api_key_list(bytea)','EXECUTE'), has_function_privilege(current_user,'public.jas_si_customer_key_append_audit(jsonb)','EXECUTE')")
             self.assertEqual(cur.fetchone(), (True, False))
 
