@@ -151,6 +151,9 @@ jobs:
               "20261204_agent_task_review_tenant_pair_fk.sql",
               "20261213_agent_task_db_principal_binding.sql",
               "20261214_agent_login_set_role_boundary.sql",
+              # Keep this policy cleanup last: it is a final-state assertion after all
+              # historical-order migrations have had a chance to alter API-key policy.
+              "20261204a_api_key_provisioner_select_policy_cleanup.sql",
           )
           missing_agent_runtime_migrations = [
               name for name in required_agent_runtime_migrations
