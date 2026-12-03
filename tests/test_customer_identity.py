@@ -75,9 +75,13 @@ class TestCustomerIdentityPrimitives(unittest.TestCase):
             def __exit__(self, *args): return False
             def execute(self, sql): self.calls.append(sql); self.last = sql
             def fetchone(self):
-                if self.last == "SELECT session_user":
-                    return ("jas_si_customer_identity_login",)
-                return ("jas_si_customer_identity_login", "jas_si_customer_runtime")
+                if self.last == "SELECT session_user, current_user":
+                    if len(self.calls) == 1:
+                        return ("jas_si_customer_identity_login", "jas_si_customer_identity_login")
+                    return ("jas_si_customer_identity_login", "jas_si_customer_runtime")
+                if self.last.lstrip().startswith("SELECT login.rolcanlogin"):
+                    return (True,)
+                return None
         class Connection:
             def __init__(self): self.cursor_instance = Cursor(); self.closed = False
             def cursor(self): return self.cursor_instance
@@ -91,7 +95,8 @@ class TestCustomerIdentityPrimitives(unittest.TestCase):
         self.assertIs(result, connection)
         self.assertEqual(
             connection.cursor_instance.calls,
-            ["SELECT session_user", "SET LOCAL ROLE jas_si_customer_runtime",
+            ["SELECT session_user, current_user", unittest.mock.ANY,
+             "SET LOCAL ROLE jas_si_customer_runtime",
              "SELECT session_user, current_user"],
         )
         self.assertFalse(connection.closed)
@@ -101,7 +106,7 @@ class TestCustomerIdentityPrimitives(unittest.TestCase):
             def __enter__(self): return self
             def __exit__(self, *args): return False
             def execute(self, sql): pass
-            def fetchone(self): return ("neondb_owner",)
+            def fetchone(self): return ("neondb_owner", "neondb_owner")
         class Connection:
             closed = False
             def cursor(self): return Cursor()
