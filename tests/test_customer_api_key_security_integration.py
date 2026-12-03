@@ -64,8 +64,10 @@ class TestCustomerApiKeySecurityBoundary(unittest.TestCase):
             cur.execute(f'GRANT jas_si_customer_runtime TO "{cls.identity_login}" WITH INHERIT FALSE, SET TRUE, ADMIN FALSE')
             cur.execute(f'GRANT jas_si_customer_key_runtime TO "{cls.key_login}" WITH INHERIT FALSE, SET TRUE, ADMIN FALSE')
 
-        cls.identity_dsn = make_conninfo(cls.admin_dsn, user=cls.identity_login, password=cls.identity_password, options="-c role=jas_si_customer_runtime")
-        cls.key_dsn = make_conninfo(cls.admin_dsn, user=cls.key_login, password=cls.key_password, options="-c role=jas_si_customer_key_runtime")
+        # Do not preselect roles in DSN: exercise application-owned,
+        # transaction-local activation for both dedicated customer logins.
+        cls.identity_dsn = make_conninfo(cls.admin_dsn, user=cls.identity_login, password=cls.identity_password)
+        cls.key_dsn = make_conninfo(cls.admin_dsn, user=cls.key_login, password=cls.key_password)
         cls.identity_pepper = b"customer-identity-test-pepper-32-bytes-minimum"
         cls.api_pepper = b"customer-api-key-test-pepper-32-bytes-minimum"
         cls.identity = PostgresCustomerIdentityStore(cls.identity_dsn, cls.identity_pepper)
