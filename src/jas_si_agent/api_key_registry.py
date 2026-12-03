@@ -109,49 +109,54 @@ class PostgresApiKeyRegistry:
             raise ApiKeyError("Customer session pepper must contain at least 32 bytes")
 
     def _connect(self, psycopg):
-        """Activate the customer-key role only for its dedicated login.
+        """Activate the customer-key role only for logins explicitly granted it.
 
-        Operator/runtime DSNs retain their existing effective role. The
-        customer login must explicitly SET LOCAL its narrowly scoped role.
+        Dedicated customer login names may be provisioned uniquely per
+        environment. Detect the narrowly scoped membership rather than relying
+        on a hard-coded login name. Operator/runtime DSNs without that
+        membership retain their existing effective role.
         """
         connection = psycopg.connect(self._dsn)
         try:
             with connection.cursor() as cursor:
                 cursor.execute("SELECT session_user, current_user")
                 identity = cursor.fetchone()
-                if identity and identity[0] == "jas_si_customer_key_login":
-                    cursor.execute(
-                        """SELECT login.rolcanlogin AND NOT login.rolinherit
+                if not identity or not identity[0]:
+                    raise ApiKeyError("Customer API-key database login identity is unavailable")
+                cursor.execute(
+                    """SELECT count(membership.roleid),
+                              COALESCE(bool_or(membership.roleid = runtime.oid), FALSE),
+                              COALESCE(bool_and(
+                                  login.rolcanlogin AND NOT login.rolinherit
                                   AND NOT login.rolsuper AND NOT login.rolcreatedb
                                   AND NOT login.rolcreaterole AND NOT login.rolreplication
                                   AND NOT login.rolbypassrls
-                                  AND count(membership.roleid) = 1
-                                  AND bool_or(
-                                      membership.roleid = runtime.oid
-                                      AND NOT membership.admin_option
-                                      AND NOT membership.inherit_option
-                                      AND membership.set_option
-                                  )
-                           FROM pg_roles AS login
-                           CROSS JOIN pg_roles AS runtime
-                           LEFT JOIN pg_auth_members AS membership
-                             ON membership.member = login.oid
-                           WHERE login.rolname = session_user
-                             AND runtime.rolname = 'jas_si_customer_key_runtime'
-                           GROUP BY login.rolcanlogin, login.rolinherit, login.rolsuper,
-                                    login.rolcreatedb, login.rolcreaterole,
-                                    login.rolreplication, login.rolbypassrls, runtime.oid"""
-                    )
-                    membership = cursor.fetchone()
-                    if membership and membership[0] is True:
-                        if identity[1] != "jas_si_customer_key_runtime":
-                            if identity[1] != identity[0]:
-                                raise ApiKeyError("Customer API-key database connection has an unexpected active role")
-                            cursor.execute("SET LOCAL ROLE jas_si_customer_key_runtime")
-                        cursor.execute("SELECT session_user, current_user")
-                        active = cursor.fetchone()
-                        if not active or active[0] != identity[0] or active[1] != "jas_si_customer_key_runtime":
-                            raise ApiKeyError("Customer API-key database runtime role activation failed")
+                                  AND NOT membership.admin_option
+                                  AND NOT membership.inherit_option
+                                  AND membership.set_option
+                              ) FILTER (WHERE membership.roleid = runtime.oid), FALSE)
+                       FROM pg_roles AS login
+                       CROSS JOIN pg_roles AS runtime
+                       LEFT JOIN pg_auth_members AS membership
+                         ON membership.member = login.oid
+                       WHERE login.rolname = session_user
+                         AND runtime.rolname = 'jas_si_customer_key_runtime'
+                       GROUP BY login.rolcanlogin, login.rolinherit, login.rolsuper,
+                                login.rolcreatedb, login.rolcreaterole,
+                                login.rolreplication, login.rolbypassrls, runtime.oid"""
+                )
+                membership = cursor.fetchone()
+                if membership and membership[1]:
+                    if membership[0] != 1 or membership[2] is not True:
+                        raise ApiKeyError("Customer API-key database login role is not authorized")
+                    if identity[1] != "jas_si_customer_key_runtime":
+                        if identity[1] != identity[0]:
+                            raise ApiKeyError("Customer API-key database connection has an unexpected active role")
+                        cursor.execute("SET LOCAL ROLE jas_si_customer_key_runtime")
+                    cursor.execute("SELECT session_user, current_user")
+                    active = cursor.fetchone()
+                    if not active or active[0] != identity[0] or active[1] != "jas_si_customer_key_runtime":
+                        raise ApiKeyError("Customer API-key database runtime role activation failed")
             return connection
         except Exception:
             connection.close()
