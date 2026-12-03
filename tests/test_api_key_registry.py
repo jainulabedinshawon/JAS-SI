@@ -71,8 +71,11 @@ class TestApiKeyPrimitives(unittest.TestCase):
             def __exit__(self, *args): return False
             def execute(self, sql): self.calls.append(sql); self.last = sql
             def fetchone(self):
-                if self.last == "SELECT session_user": return (self.login,)
-                return (self.login, "jas_si_customer_key_runtime")
+                if self.last == "SELECT session_user, current_user":
+                    if len(self.calls) == 1: return (self.login, self.login)
+                    return (self.login, "jas_si_customer_key_runtime")
+                if self.last.lstrip().startswith("SELECT login.rolcanlogin"): return (True,)
+                return None
         class Connection:
             def __init__(self, login): self.cursor_instance = Cursor(login); self.closed = False
             def cursor(self): return self.cursor_instance
@@ -84,13 +87,14 @@ class TestApiKeyPrimitives(unittest.TestCase):
         with patch("psycopg.connect", return_value=customer):
             self.assertIs(registry._connect(__import__("psycopg")), customer)
         self.assertEqual(customer.cursor_instance.calls, [
-            "SELECT session_user", "SET LOCAL ROLE jas_si_customer_key_runtime",
+            "SELECT session_user, current_user", unittest.mock.ANY,
+            "SET LOCAL ROLE jas_si_customer_key_runtime",
             "SELECT session_user, current_user",
         ])
         operator = Connection("jas_si_provisioner")
         with patch("psycopg.connect", return_value=operator):
             self.assertIs(registry._connect(__import__("psycopg")), operator)
-        self.assertEqual(operator.cursor_instance.calls, ["SELECT session_user"])
+        self.assertEqual(operator.cursor_instance.calls, ["SELECT session_user, current_user"])
 
     def test_customer_key_connection_fails_closed_when_role_activation_is_wrong(self):
         from jas_si_agent.api_key_registry import PostgresApiKeyRegistry
@@ -100,8 +104,13 @@ class TestApiKeyPrimitives(unittest.TestCase):
             def __exit__(self, *args): return False
             def execute(self, sql): self.last = sql
             def fetchone(self):
-                if self.last == "SELECT session_user": return ("jas_si_customer_key_login",)
-                return ("jas_si_customer_key_login", "wrong_role")
+                if self.last == "SELECT session_user, current_user":
+                    if not getattr(self, "seen_identity", False):
+                        self.seen_identity = True
+                        return ("jas_si_customer_key_login", "jas_si_customer_key_login")
+                    return ("jas_si_customer_key_login", "wrong_role")
+                if self.last.lstrip().startswith("SELECT login.rolcanlogin"): return (True,)
+                return None
         class Connection:
             closed = False
             def cursor(self): return Cursor()
