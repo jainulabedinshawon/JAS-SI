@@ -44,6 +44,31 @@ BEGIN
             'jas_si_provisioner retains API-key SELECT privilege';
     END IF;
 
+    -- NOINHERIT blocks automatic inheritance; also reject memberships that
+    -- could permit SET ROLE into another principal with API-key read access.
+    IF EXISTS (
+        SELECT 1
+          FROM pg_catalog.pg_roles AS member_role
+         WHERE member_role.oid <> (
+                   SELECT oid FROM pg_catalog.pg_roles
+                    WHERE rolname = 'jas_si_provisioner'
+               )
+           AND pg_catalog.pg_has_role(
+                   'jas_si_provisioner', member_role.oid, 'MEMBER'
+               )
+           AND (
+               pg_catalog.has_table_privilege(
+                   member_role.rolname, 'public.jas_si_api_keys', 'SELECT'
+               )
+               OR pg_catalog.has_any_column_privilege(
+                   member_role.rolname, 'public.jas_si_api_keys', 'SELECT'
+               )
+           )
+    ) THEN
+        RAISE EXCEPTION
+            'jas_si_provisioner can assume a role with API-key SELECT privilege';
+    END IF;
+
     IF EXISTS (
         SELECT 1
           FROM pg_catalog.pg_policies
