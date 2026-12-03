@@ -139,7 +139,7 @@ The forward-only migration `20261204a_api_key_provisioner_select_policy_cleanup.
 
 - Code and regression coverage: **IMPLEMENTED** on PR #203; PR remains Draft and unmerged.
 - Automated verification: **TESTED** — the PostgreSQL 16 Provisioner ACL regression, PUBLIC-policy fail-closed regression, canonical clean migration replay, Docker verification, and API-key registry integration are covered by the repository workflows. Exact-head workflow outcomes and required-check status are dynamic GitHub evidence; verify them against the current PR head before any promotion. This document intentionally does not pin a commit SHA or workflow-run count, which would become stale on the next documentation or code commit. CI success is not Staging or Production verification.
-- PR governance: **OPEN / DRAFT / NOT MERGED**. The active Main ruleset requires seven status checks, linear history, and resolved review threads; required approving review count is zero. The maintainer technical audit is not independent approval. No unresolved review threads were present at this audit.
+- PR governance: **OPEN / READY FOR REVIEW (not Draft) / NOT MERGED**. The active Main ruleset requires seven status checks, linear history, and resolved review threads; required approving review count is zero. The recorded maintainer review is COMMENTED (not an approval). No unresolved review threads were present at this audit.
 - Neon Staging: **NOT APPLIED**. The latest read-only catalog query still finds `jas_si_provisioner_api_key_select` with `USING (true)`; direct Provisioner table/column SELECT privileges remain absent.
 - Neon Production: no migration applied as part of this repair.
 - Live application behavior after this forward repair: **NOT VERIFIED**.
