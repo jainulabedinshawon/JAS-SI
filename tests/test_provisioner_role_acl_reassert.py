@@ -39,6 +39,8 @@ class TestProvisionerRoleAclReassert(unittest.TestCase):
             "20261203_api_key_provisioner_rls_policies.sql",
             "20261204_api_key_provisioner_role_acl_reassert.sql",
             "20261201b_api_key_provisioner_tenant_column_acl_reassert.sql",
+            # Final-state policy cleanup runs after the other provisioner migrations.
+            "20261204a_api_key_provisioner_select_policy_cleanup.sql",
         ]
         with psycopg.connect(cls.dsn) as conn, conn.cursor() as cur:
             cur.execute("""
@@ -114,6 +116,95 @@ class TestProvisionerRoleAclReassert(unittest.TestCase):
                    AND 'jas_si_provisioner'=ANY(roles) AND cmd IN ('INSERT','ALL')
             """)
             self.assertEqual(cur.fetchone(), (0,))
+
+    def test_api_key_table_has_no_provisioner_or_public_select_or_all_policy(self):
+        with psycopg.connect(self.dsn) as conn, conn.cursor() as cur:
+            cur.execute("""
+                SELECT count(*)
+                  FROM pg_catalog.pg_policies
+                 WHERE schemaname='public'
+                   AND tablename='jas_si_api_keys'
+                   AND (
+                       'jas_si_provisioner'=ANY(roles)
+                       OR 'public'=ANY(roles)
+                   )
+                   AND cmd IN ('SELECT','ALL')
+            """)
+            self.assertEqual(cur.fetchone(), (0,))
+
+    def test_api_key_table_rls_and_effective_select_privileges(self):
+        with psycopg.connect(self.dsn) as conn, conn.cursor() as cur:
+            cur.execute("""
+                SELECT c.relrowsecurity,
+                       has_table_privilege('jas_si_provisioner','public.jas_si_api_keys','SELECT'),
+                       has_any_column_privilege('jas_si_provisioner','public.jas_si_api_keys','SELECT'),
+                       r.rolinherit,
+                       r.rolbypassrls
+                  FROM pg_catalog.pg_class c
+                  JOIN pg_catalog.pg_roles r ON r.rolname='jas_si_provisioner'
+                 WHERE c.oid='public.jas_si_api_keys'::regclass
+            """)
+            self.assertEqual(cur.fetchone(), (True, False, False, False, False))
+
+    def test_cleanup_removes_the_named_legacy_policy(self):
+        migration = ROOT / "src/jas_si_agent/migrations/20261204a_api_key_provisioner_select_policy_cleanup.sql"
+        with psycopg.connect(self.dsn) as conn, conn.cursor() as cur:
+            cur.execute("""
+                CREATE POLICY jas_si_provisioner_api_key_select
+                    ON public.jas_si_api_keys FOR SELECT TO jas_si_provisioner
+                    USING (true)
+            """)
+            cur.execute(migration.read_text())
+            cur.execute("""
+                SELECT count(*) FROM pg_catalog.pg_policies
+                 WHERE schemaname='public'
+                   AND tablename='jas_si_api_keys'
+                   AND policyname='jas_si_provisioner_api_key_select'
+            """)
+            self.assertEqual(cur.fetchone(), (0,))
+
+    def test_cleanup_fails_closed_for_public_and_provisioner_all_policies(self):
+        migration = ROOT / "src/jas_si_agent/migrations/20261204a_api_key_provisioner_select_policy_cleanup.sql"
+        with psycopg.connect(self.dsn) as conn, conn.cursor() as cur:
+            cur.execute("""
+                CREATE POLICY jas_si_test_public_api_key_all
+                    ON public.jas_si_api_keys FOR ALL TO PUBLIC
+                    USING (true) WITH CHECK (true)
+            """)
+            cur.execute("""
+                CREATE POLICY jas_si_test_provisioner_api_key_all
+                    ON public.jas_si_api_keys FOR ALL TO jas_si_provisioner
+                    USING (true) WITH CHECK (true)
+            """)
+            cur.execute("SAVEPOINT before_all_policy_assertion")
+            with self.assertRaises(psycopg.errors.RaiseException) as raised:
+                cur.execute(migration.read_text())
+            self.assertIn(
+                "retains an API-key SELECT/ALL RLS policy",
+                str(raised.exception),
+            )
+            cur.execute("ROLLBACK TO SAVEPOINT before_all_policy_assertion")
+            cur.execute("DROP POLICY jas_si_test_public_api_key_all ON public.jas_si_api_keys")
+            cur.execute("DROP POLICY jas_si_test_provisioner_api_key_all ON public.jas_si_api_keys")
+
+    def test_cleanup_fails_closed_on_public_select_policy(self):
+        migration = ROOT / "src/jas_si_agent/migrations/20261204a_api_key_provisioner_select_policy_cleanup.sql"
+        with psycopg.connect(self.dsn) as conn, conn.cursor() as cur:
+            cur.execute("""
+                CREATE POLICY jas_si_test_public_api_key_select
+                    ON public.jas_si_api_keys FOR SELECT TO PUBLIC
+                    USING (true)
+            """)
+            cur.execute("SAVEPOINT before_public_policy_assertion")
+            with self.assertRaises(psycopg.errors.RaiseException) as raised:
+                cur.execute(migration.read_text())
+            self.assertIn(
+                "retains an API-key SELECT/ALL RLS policy",
+                str(raised.exception),
+            )
+            cur.execute("ROLLBACK TO SAVEPOINT before_public_policy_assertion")
+            cur.execute("DROP POLICY jas_si_test_public_api_key_select ON public.jas_si_api_keys")
+
     def test_migration_is_idempotent(self):
         migration = ROOT / "src/jas_si_agent/migrations/20261201b_api_key_provisioner_tenant_column_acl_reassert.sql"
         with psycopg.connect(self.dsn) as conn, conn.cursor() as cur:
