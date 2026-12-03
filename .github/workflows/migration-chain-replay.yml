@@ -138,7 +138,6 @@ jobs:
               "20261202_github_webhook_inbox.sql",
               "20261203_api_key_provisioner_rls_policies.sql",
               "20261204_api_key_provisioner_role_acl_reassert.sql",
-              "20261204a_api_key_provisioner_select_policy_cleanup.sql",
               "20261201b_api_key_provisioner_tenant_column_acl_reassert.sql",
               "20261130a_general_runtime_default_acl_boundary.sql",
               "20261201_agent_task_verifier_inconclusive_lifecycle.sql",
@@ -152,6 +151,9 @@ jobs:
               "20261204_agent_task_review_tenant_pair_fk.sql",
               "20261213_agent_task_db_principal_binding.sql",
               "20261214_agent_login_set_role_boundary.sql",
+              # Keep this policy cleanup last: it is a final-state assertion after all
+              # historical-order migrations have had a chance to alter API-key policy.
+              "20261204a_api_key_provisioner_select_policy_cleanup.sql",
           )
           missing_agent_runtime_migrations = [
               name for name in required_agent_runtime_migrations
