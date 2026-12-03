@@ -274,7 +274,11 @@ class PostgresCustomerIdentityStore:
     def verify_usage_read_boundary(self) -> bool:
         """Fail closed unless usage reads are session-bound database routines only."""
         import psycopg
-        with self._connect(psycopg) as conn, conn.cursor() as cur:
+        # This diagnostic must inspect the role actually supplied by the
+        # caller. In particular, an operator/admin DSN must return False,
+        # rather than being forced through the customer runtime connection
+        # helper (which correctly rejects non-customer logins).
+        with psycopg.connect(self._dsn) as conn, conn.cursor() as cur:
             cur.execute(
                 """SELECT current_user = 'jas_si_customer_runtime'
                           AND to_regclass('public.jas_si_usage_events') IS NOT NULL
