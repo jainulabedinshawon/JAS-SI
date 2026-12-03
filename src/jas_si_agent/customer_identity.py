@@ -279,6 +279,38 @@ class PostgresCustomerIdentityStore:
         # rather than being forced through the customer runtime connection
         # helper (which correctly rejects non-customer logins).
         with psycopg.connect(self._dsn) as conn, conn.cursor() as cur:
+            cur.execute("SELECT session_user, current_user")
+            identity = cur.fetchone()
+            if not identity or not identity[0]:
+                return False
+            cur.execute(
+                """SELECT count(membership.roleid) = 1
+                          AND bool_or(
+                              membership.roleid = runtime.oid
+                              AND NOT membership.admin_option
+                              AND NOT membership.inherit_option
+                              AND membership.set_option
+                          )
+                   FROM pg_roles AS login
+                   CROSS JOIN pg_roles AS runtime
+                   LEFT JOIN pg_auth_members AS membership
+                     ON membership.member = login.oid
+                   WHERE login.rolname = session_user
+                     AND runtime.rolname = 'jas_si_customer_runtime'
+                   GROUP BY runtime.oid"""
+            )
+            customer_login = cur.fetchone()
+            if customer_login and customer_login[0] is True:
+                if identity[1] != identity[0] and identity[1] != "jas_si_customer_runtime":
+                    return False
+                if identity[1] != "jas_si_customer_runtime":
+                    cur.execute("SET LOCAL ROLE jas_si_customer_runtime")
+                cur.execute("SELECT session_user, current_user")
+                active_identity = cur.fetchone()
+                if not active_identity or active_identity[0] != identity[0] or active_identity[1] != "jas_si_customer_runtime":
+                    return False
+            elif identity[1] != "jas_si_customer_runtime":
+                return False
             cur.execute(
                 """SELECT current_user = 'jas_si_customer_runtime'
                           AND to_regclass('public.jas_si_usage_events') IS NOT NULL
