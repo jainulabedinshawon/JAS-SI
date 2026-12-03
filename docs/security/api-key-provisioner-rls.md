@@ -137,7 +137,7 @@ A subsequent read-only Neon Staging catalog audit found that `jas_si_provisioner
 
 The forward-only migration `20261204a_api_key_provisioner_select_policy_cleanup.sql` drops this policy and fails closed if any SELECT/ALL policy remains on `jas_si_api_keys` for either `jas_si_provisioner` or `PUBLIC`. The regression suite also proves that a deliberately added PUBLIC SELECT policy causes the migration assertion to fail. It does not grant privileges or change rows. The migration is included in the canonical clean replay sequence, and the PostgreSQL integration fixture asserts policy absence and idempotent reapplication.
 
-- Code and regression coverage: **IMPLEMENTED** on PR #203; PR remains Draft and unmerged.
+- Code and regression coverage: **IMPLEMENTED** on PR #203; PR is Ready for Review and unmerged.
 - Automated verification: **TESTED** — the PostgreSQL 16 Provisioner ACL regression, PUBLIC-policy fail-closed regression, canonical clean migration replay, Docker verification, and API-key registry integration are covered by the repository workflows. Exact-head workflow outcomes and required-check status are dynamic GitHub evidence; verify them against the current PR head before any promotion. This document intentionally does not pin a commit SHA or workflow-run count, which would become stale on the next documentation or code commit. CI success is not Staging or Production verification.
 - PR governance: **OPEN / READY FOR REVIEW (not Draft) / NOT MERGED**. The active Main ruleset requires seven status checks, linear history, and resolved review threads; required approving review count is zero. The recorded maintainer review is COMMENTED (not an approval). No unresolved review threads were present at this audit.
 - Neon Staging: **NOT APPLIED**. The latest read-only catalog query still finds `jas_si_provisioner_api_key_select` with `USING (true)`; direct Provisioner table/column SELECT privileges remain absent.
@@ -145,3 +145,13 @@ The forward-only migration `20261204a_api_key_provisioner_select_policy_cleanup.
 - Live application behavior after this forward repair: **NOT VERIFIED**.
 
 Do not mark this policy cleanup Staging Verified until the migration is applied to the Staging branch under an explicitly approved operation and an independent catalog query confirms that no Provisioner SELECT/ALL policy remains. Production remains separately gated.
+
+
+### Technical review hardening (2026-12-03)
+
+The repository-owner review findings were incorporated before merge consideration:
+
+- The cleanup is ordered last in the explicit clean-replay sequence and the Provisioner ACL fixture, so it asserts the final policy state after later historical-order migrations.
+- The migration now fails closed unless RLS is enabled, the Provisioner remains NOINHERIT/NOBYPASSRLS, and effective table/column SELECT privileges (including inherited and PUBLIC grants) are absent.
+- Regression tests assert the named legacy policy is actually removed, cover PUBLIC SELECT and ALL policies, verify the specific PostgreSQL exception, and check the combined Provisioner/PUBLIC end state.
+- The status text above correctly records Ready for Review, not Draft. CI and database application remain separately gated.
