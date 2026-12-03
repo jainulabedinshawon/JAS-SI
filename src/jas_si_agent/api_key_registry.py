@@ -119,7 +119,7 @@ class PostgresApiKeyRegistry:
             with connection.cursor() as cursor:
                 cursor.execute("SELECT session_user, current_user")
                 identity = cursor.fetchone()
-                if identity and identity[0] and identity[0] != "jas_si_customer_key_runtime":
+                if identity and identity[0] == "jas_si_customer_key_login":
                     cursor.execute(
                         """SELECT login.rolcanlogin AND NOT login.rolinherit
                                   AND NOT login.rolsuper AND NOT login.rolcreatedb
