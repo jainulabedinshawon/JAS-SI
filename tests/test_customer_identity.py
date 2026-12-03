@@ -68,5 +68,52 @@ class TestCustomerIdentityPrimitives(unittest.TestCase):
             )
 
 
+    def test_customer_connection_activates_runtime_role_transaction_locally(self):
+        class Cursor:
+            def __init__(self): self.calls = []; self.last = None
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, sql): self.calls.append(sql); self.last = sql
+            def fetchone(self):
+                if self.last == "SELECT session_user":
+                    return ("jas_si_customer_identity_login",)
+                return ("jas_si_customer_identity_login", "jas_si_customer_runtime")
+        class Connection:
+            def __init__(self): self.cursor_instance = Cursor(); self.closed = False
+            def cursor(self): return self.cursor_instance
+            def close(self): self.closed = True
+        connection = Connection()
+        store = PostgresCustomerIdentityStore(
+            "postgresql://unused", b"customer-identity-test-pepper-32-bytes-minimum"
+        )
+        with patch("psycopg.connect", return_value=connection):
+            result = store._connect(psycopg)
+        self.assertIs(result, connection)
+        self.assertEqual(
+            connection.cursor_instance.calls,
+            ["SELECT session_user", "SET LOCAL ROLE jas_si_customer_runtime",
+             "SELECT session_user, current_user"],
+        )
+        self.assertFalse(connection.closed)
+
+    def test_customer_connection_rejects_wrong_login_and_closes(self):
+        class Cursor:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, sql): pass
+            def fetchone(self): return ("neondb_owner",)
+        class Connection:
+            closed = False
+            def cursor(self): return Cursor()
+            def close(self): self.closed = True
+        connection = Connection()
+        store = PostgresCustomerIdentityStore(
+            "postgresql://unused", b"customer-identity-test-pepper-32-bytes-minimum"
+        )
+        with patch("psycopg.connect", return_value=connection):
+            with self.assertRaises(CustomerIdentityError):
+                store._connect(psycopg)
+        self.assertTrue(connection.closed)
+
 if __name__ == "__main__":
     unittest.main()
