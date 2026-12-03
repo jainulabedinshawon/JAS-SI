@@ -74,8 +74,8 @@ class TestApiKeyPrimitives(unittest.TestCase):
                 if self.last == "SELECT session_user, current_user":
                     if len(self.calls) == 1: return (self.login, self.login)
                     return (self.login, "jas_si_customer_key_runtime")
-                if self.last.lstrip().startswith("SELECT login.rolcanlogin"):
-                    return (True,)
+                if self.last.lstrip().startswith("SELECT count(membership.roleid)"):
+                    return (1, True, True)
                 return None
         class Connection:
             def __init__(self, login): self.cursor_instance = Cursor(login); self.closed = False
@@ -95,7 +95,7 @@ class TestApiKeyPrimitives(unittest.TestCase):
         operator = Connection("jas_si_provisioner")
         with patch("psycopg.connect", return_value=operator):
             self.assertIs(registry._connect(__import__("psycopg")), operator)
-        self.assertEqual(operator.cursor_instance.calls, ["SELECT session_user, current_user"])
+        self.assertEqual(operator.cursor_instance.calls, ["SELECT session_user, current_user", unittest.mock.ANY])
 
     def test_customer_key_connection_fails_closed_when_role_activation_is_wrong(self):
         from jas_si_agent.api_key_registry import PostgresApiKeyRegistry
