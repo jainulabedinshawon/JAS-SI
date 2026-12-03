@@ -110,7 +110,7 @@ class TestApiKeyPrimitives(unittest.TestCase):
                         self.seen_identity = True
                         return ("jas_si_customer_key_login", "jas_si_customer_key_login")
                     return ("jas_si_customer_key_login", "wrong_role")
-                if self.last.lstrip().startswith("SELECT login.rolcanlogin"): return (True,)
+                if self.last.lstrip().startswith("SELECT count(membership.roleid)"): return (1, True, True)
                 return None
         class Connection:
             closed = False
