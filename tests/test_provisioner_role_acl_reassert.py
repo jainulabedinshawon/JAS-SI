@@ -38,8 +38,9 @@ class TestProvisionerRoleAclReassert(unittest.TestCase):
             "20261121_security_audit_writer_boundary.sql",
             "20261203_api_key_provisioner_rls_policies.sql",
             "20261204_api_key_provisioner_role_acl_reassert.sql",
-            "20261204a_api_key_provisioner_select_policy_cleanup.sql",
             "20261201b_api_key_provisioner_tenant_column_acl_reassert.sql",
+            # Final-state policy cleanup runs after the other provisioner migrations.
+            "20261204a_api_key_provisioner_select_policy_cleanup.sql",
         ]
         with psycopg.connect(cls.dsn) as conn, conn.cursor() as cur:
             cur.execute("""
