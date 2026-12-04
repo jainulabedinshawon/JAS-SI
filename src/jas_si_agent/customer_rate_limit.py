@@ -129,6 +129,10 @@ class PostgresCustomerRateLimiter:
                     )
                     row = cursor.fetchone()
             return bool(row and row[0])
+        except psycopg.errors.InsufficientPrivilege:
+            # An administrative or otherwise unauthorized DSN must fail the
+            # readiness probe closed without being treated as a service outage.
+            return False
         except Exception as exc:
             raise CustomerRateLimitError(
                 "Customer rate-limit schema verification failed"
