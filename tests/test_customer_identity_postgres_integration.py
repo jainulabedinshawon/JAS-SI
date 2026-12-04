@@ -183,11 +183,16 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
         cls.login_dsn = make_conninfo(
             cls.admin_dsn, user=cls.login_role, password=cls.login_password
         )
+        # Exercise the application-owned SET LOCAL ROLE path: the DSN
+        # authenticates as the dedicated login and does not preselect a role.
+        cls.identity_dsn = cls.login_dsn
+        # The shared rate-limiter implementation still consumes its own
+        # runtime-role DSN; keep that fixture separate from identity-store tests.
         cls.dsn = make_conninfo(
             cls.login_dsn, options="-c role=jas_si_customer_runtime"
         )
         cls.pepper = b"customer-identity-test-pepper-32-bytes-minimum"
-        cls.store = PostgresCustomerIdentityStore(cls.dsn, cls.pepper)
+        cls.store = PostgresCustomerIdentityStore(cls.identity_dsn, cls.pepper)
         if not cls.store.verify_schema():
             raise AssertionError("Customer identity DSN did not validate its dedicated LOGIN principal")
         if PostgresCustomerIdentityStore(cls.admin_dsn, cls.pepper).verify_schema():
@@ -202,17 +207,19 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
         super().tearDownClass()
 
     def test_runtime_login_is_separate_non_inheriting_and_cannot_assume_operator_role(self):
-        with psycopg.connect(self.dsn) as conn, conn.cursor() as cur:
+        with self.store._connect(psycopg) as conn, conn.cursor() as cur:
             cur.execute("SELECT session_user, current_user")
             self.assertEqual(cur.fetchone(), (self.login_role, "jas_si_customer_runtime"))
             cur.execute("RESET ROLE")
             cur.execute("SELECT session_user, current_user")
-            self.assertEqual(cur.fetchone(), (self.login_role, "jas_si_customer_runtime"))
-        self.assertFalse(PostgresCustomerIdentityStore(self.login_dsn, self.pepper).verify_schema())
-        with self.assertRaises(psycopg.errors.InsufficientPrivilege):
-            with psycopg.connect(self.dsn) as conn, conn.cursor() as cur:
-                cur.execute("RESET ROLE")
+            self.assertEqual(cur.fetchone(), (self.login_role, self.login_role))
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege):
                 cur.execute("SET ROLE jas_si_provisioner")
+        self.assertTrue(
+            PostgresCustomerIdentityStore(self.login_dsn, self.pepper).verify_schema(),
+            "Application connection helper must activate the runtime role from a plain login DSN",
+        )
+        self.assertFalse(PostgresCustomerIdentityStore(self.admin_dsn, self.pepper).verify_schema())
 
     def setUp(self):
         self.email = f"customer-{uuid.uuid4().hex}@example.test"

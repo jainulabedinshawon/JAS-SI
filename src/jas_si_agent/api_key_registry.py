@@ -108,11 +108,65 @@ class PostgresApiKeyRegistry:
         if customer_session_pepper is not None and (not isinstance(customer_session_pepper, bytes) or len(customer_session_pepper) < 32):
             raise ApiKeyError("Customer session pepper must contain at least 32 bytes")
 
+    def _connect(self, psycopg):
+        """Activate the customer-key role only for logins explicitly granted it.
+
+        Dedicated customer login names may be provisioned uniquely per
+        environment. Detect the narrowly scoped membership rather than relying
+        on a hard-coded login name. Operator/runtime DSNs without that
+        membership retain their existing effective role.
+        """
+        connection = psycopg.connect(self._dsn)
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT session_user, current_user")
+                identity = cursor.fetchone()
+                if not identity or not identity[0]:
+                    raise ApiKeyError("Customer API-key database login identity is unavailable")
+                cursor.execute(
+                    """SELECT count(membership.roleid),
+                              COALESCE(bool_or(membership.roleid = runtime.oid), FALSE),
+                              COALESCE(bool_and(
+                                  login.rolcanlogin AND NOT login.rolinherit
+                                  AND NOT login.rolsuper AND NOT login.rolcreatedb
+                                  AND NOT login.rolcreaterole AND NOT login.rolreplication
+                                  AND NOT login.rolbypassrls
+                                  AND NOT membership.admin_option
+                                  AND NOT membership.inherit_option
+                                  AND membership.set_option
+                              ) FILTER (WHERE membership.roleid = runtime.oid), FALSE)
+                       FROM pg_roles AS login
+                       CROSS JOIN pg_roles AS runtime
+                       LEFT JOIN pg_auth_members AS membership
+                         ON membership.member = login.oid
+                       WHERE login.rolname = session_user
+                         AND runtime.rolname = 'jas_si_customer_key_runtime'
+                       GROUP BY login.rolcanlogin, login.rolinherit, login.rolsuper,
+                                login.rolcreatedb, login.rolcreaterole,
+                                login.rolreplication, login.rolbypassrls, runtime.oid"""
+                )
+                membership = cursor.fetchone()
+                if membership and membership[1]:
+                    if membership[0] != 1 or membership[2] is not True:
+                        raise ApiKeyError("Customer API-key database login role is not authorized")
+                    if identity[1] != "jas_si_customer_key_runtime":
+                        if identity[1] != identity[0]:
+                            raise ApiKeyError("Customer API-key database connection has an unexpected active role")
+                        cursor.execute("SET LOCAL ROLE jas_si_customer_key_runtime")
+                    cursor.execute("SELECT session_user, current_user")
+                    active = cursor.fetchone()
+                    if not active or active[0] != identity[0] or active[1] != "jas_si_customer_key_runtime":
+                        raise ApiKeyError("Customer API-key database runtime role activation failed")
+            return connection
+        except Exception:
+            connection.close()
+            raise
+
     def verify_schema(self) -> bool:
         """Fail closed unless both tenant registry tables exist."""
         import psycopg
 
-        with psycopg.connect(self._dsn) as connection:
+        with self._connect(psycopg) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
                     """SELECT
@@ -126,7 +180,7 @@ class PostgresApiKeyRegistry:
         """Fail closed unless bearer authentication is database-owned and isolated."""
         import psycopg
 
-        with psycopg.connect(self._dsn) as connection, connection.cursor() as cursor:
+        with self._connect(psycopg) as connection, connection.cursor() as cursor:
             cursor.execute(
                 """SELECT
                      p.prosecdef,
@@ -188,7 +242,7 @@ class PostgresApiKeyRegistry:
             )
             row = cursor.fetchone()
 
-        with psycopg.connect(self._dsn) as connection, connection.cursor() as cursor:
+        with self._connect(psycopg) as connection, connection.cursor() as cursor:
             cursor.execute(
                 """SELECT
                      pg_catalog.has_column_privilege(
@@ -240,7 +294,7 @@ class PostgresApiKeyRegistry:
         """Fail closed unless all tables required for atomic issuance exist."""
         import psycopg
 
-        with psycopg.connect(self._dsn) as connection:
+        with self._connect(psycopg) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
                     """
@@ -259,7 +313,7 @@ class PostgresApiKeyRegistry:
         """Require one database-owned append boundary and no direct app-role mutation."""
         import psycopg
 
-        with psycopg.connect(self._dsn) as connection, connection.cursor() as cursor:
+        with self._connect(psycopg) as connection, connection.cursor() as cursor:
             cursor.execute(
                 """SELECT
                      p.prosecdef,
@@ -322,7 +376,7 @@ class PostgresApiKeyRegistry:
         """Require the dedicated non-superuser, non-BYPASSRLS customer role."""
         import psycopg
 
-        with psycopg.connect(self._dsn) as connection:
+        with self._connect(psycopg) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
                     """
@@ -363,7 +417,7 @@ class PostgresApiKeyRegistry:
         privileges = ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER")
         tables = [table for table in protected for _ in privileges]
         grants = [privilege for _ in protected for privilege in privileges]
-        with psycopg.connect(self._dsn) as connection, connection.cursor() as cursor:
+        with self._connect(psycopg) as connection, connection.cursor() as cursor:
             cursor.execute(
                 """SELECT
                      COALESCE(pg_catalog.bool_and(pg_catalog.to_regclass(t) IS NOT NULL), false),
@@ -410,7 +464,7 @@ class PostgresApiKeyRegistry:
             "customer_api_key_issue": "bytea, uuid, text, text, bytea, smallint, text[], text, text",
             "customer_api_key_revoke": "bytea, uuid, text",
         }
-        with psycopg.connect(self._dsn) as connection, connection.cursor() as cursor:
+        with self._connect(psycopg) as connection, connection.cursor() as cursor:
             for name, signature in expected.items():
                 cursor.execute(
                     """SELECT p.prosecdef, p.proconfig,
@@ -474,7 +528,7 @@ class PostgresApiKeyRegistry:
         """
         import psycopg
 
-        with psycopg.connect(self._dsn) as connection, connection.cursor() as cursor:
+        with self._connect(psycopg) as connection, connection.cursor() as cursor:
             cursor.execute("SELECT current_user")
             row = cursor.fetchone()
         if row and row[0] == "jas_si_customer_key_runtime":
@@ -491,7 +545,7 @@ class PostgresApiKeyRegistry:
         import psycopg
 
         tenant_id = uuid.uuid4()
-        with psycopg.connect(self._dsn) as connection:
+        with self._connect(psycopg) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
                     """INSERT INTO jas_si_tenants (tenant_id, tenant_name)
@@ -578,7 +632,7 @@ class PostgresApiKeyRegistry:
         digest = _digest(secret, self._pepper)
 
         try:
-            with psycopg.connect(self._dsn) as connection:
+            with self._connect(psycopg) as connection:
                 with connection.cursor() as cursor:
                     if tenant_scope is not None and tenant_scope != tenant_id:
                         raise ApiKeyError("Customer tenant scope mismatch")
@@ -666,7 +720,7 @@ class PostgresApiKeyRegistry:
         self._require_customer_runtime_boundary()
         digest = self._customer_session_digest(session_token)
         try:
-            with psycopg.connect(self._dsn) as connection, connection.cursor() as cursor:
+            with self._connect(psycopg) as connection, connection.cursor() as cursor:
                 cursor.execute("SELECT * FROM public.customer_api_key_list(%s)", (digest,))
                 rows = cursor.fetchall()
             return [
@@ -702,7 +756,7 @@ class PostgresApiKeyRegistry:
         prefix = f"{KEY_PREFIX}{key_id.hex}"
         run_id = f"customer-api:{uuid.uuid4()}"
         try:
-            with psycopg.connect(self._dsn) as connection, connection.cursor() as cursor:
+            with self._connect(psycopg) as connection, connection.cursor() as cursor:
                 cursor.execute(
                     "SELECT * FROM public.customer_api_key_issue(%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                     (session_digest,key_id,name,prefix,_digest(secret,self._pepper),PEPPER_VERSION,
@@ -725,7 +779,7 @@ class PostgresApiKeyRegistry:
             raise ApiKeyError("A valid key UUID is required")
         session_digest = self._customer_session_digest(session_token)
         try:
-            with psycopg.connect(self._dsn) as connection, connection.cursor() as cursor:
+            with self._connect(psycopg) as connection, connection.cursor() as cursor:
                 cursor.execute(
                     "SELECT public.customer_api_key_revoke(%s,%s,%s)",
                     (session_digest,key_id,f"customer-revoke:{uuid.uuid4()}"),
@@ -746,7 +800,7 @@ class PostgresApiKeyRegistry:
 
         candidate_digest = _digest(secret, self._pepper)
         try:
-            with psycopg.connect(self._dsn) as connection:
+            with self._connect(psycopg) as connection:
                 with connection.cursor() as cursor:
                     cursor.execute(
                         "SELECT auth_key_id, auth_tenant_id, auth_tenant_name, auth_scopes "
@@ -781,7 +835,7 @@ class PostgresApiKeyRegistry:
             raise ApiKeyError("Tenant scope does not match requested tenant")
         self._enforce_customer_tenant_scope(tenant_scope)
         try:
-            with psycopg.connect(self._dsn) as connection:
+            with self._connect(psycopg) as connection:
                 with connection.cursor() as cursor:
                     cursor.execute(
                         "SELECT set_config('jas_si.tenant_id', %s, true)",
@@ -862,7 +916,7 @@ class PostgresApiKeyRegistry:
             )
 
         try:
-            with psycopg.connect(self._dsn) as connection:
+            with self._connect(psycopg) as connection:
                 with connection.cursor() as cursor:
                     if tenant_scope is not None:
                         cursor.execute(

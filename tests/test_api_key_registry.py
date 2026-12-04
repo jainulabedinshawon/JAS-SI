@@ -63,5 +63,65 @@ class TestApiKeyPrimitives(unittest.TestCase):
                     parse_token(token)
 
 
+    def test_customer_key_connection_activates_runtime_role_only_for_customer_login(self):
+        from jas_si_agent.api_key_registry import PostgresApiKeyRegistry
+        class Cursor:
+            def __init__(self, login): self.login = login; self.calls = []; self.last = None
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, sql): self.calls.append(sql); self.last = sql
+            def fetchone(self):
+                if self.last == "SELECT session_user, current_user":
+                    if len(self.calls) == 1: return (self.login, self.login)
+                    return (self.login, "jas_si_customer_key_runtime")
+                if self.last.lstrip().startswith("SELECT count(membership.roleid)"):
+                    return (1, True, True) if self.login == "jas_si_customer_key_login" else (0, False, False)
+                return None
+        class Connection:
+            def __init__(self, login): self.cursor_instance = Cursor(login); self.closed = False
+            def cursor(self): return self.cursor_instance
+            def close(self): self.closed = True
+        registry = PostgresApiKeyRegistry(
+            "postgresql://unused", b"p" * 32, customer_session_pepper=b"s" * 32
+        )
+        customer = Connection("jas_si_customer_key_login")
+        with patch("psycopg.connect", return_value=customer):
+            self.assertIs(registry._connect(__import__("psycopg")), customer)
+        self.assertEqual(customer.cursor_instance.calls, [
+            "SELECT session_user, current_user", unittest.mock.ANY,
+            "SET LOCAL ROLE jas_si_customer_key_runtime",
+            "SELECT session_user, current_user",
+        ])
+        operator = Connection("jas_si_provisioner")
+        with patch("psycopg.connect", return_value=operator):
+            self.assertIs(registry._connect(__import__("psycopg")), operator)
+        self.assertEqual(operator.cursor_instance.calls, ["SELECT session_user, current_user", unittest.mock.ANY])
+
+    def test_customer_key_connection_fails_closed_when_role_activation_is_wrong(self):
+        from jas_si_agent.api_key_registry import PostgresApiKeyRegistry
+        class Cursor:
+            def __init__(self): self.last = None
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, sql): self.last = sql
+            def fetchone(self):
+                if self.last == "SELECT session_user, current_user":
+                    if not getattr(self, "seen_identity", False):
+                        self.seen_identity = True
+                        return ("jas_si_customer_key_login", "jas_si_customer_key_login")
+                    return ("jas_si_customer_key_login", "wrong_role")
+                if self.last.lstrip().startswith("SELECT count(membership.roleid)"): return (1, True, True)
+                return None
+        class Connection:
+            closed = False
+            def cursor(self): return Cursor()
+            def close(self): self.closed = True
+        connection = Connection()
+        registry = PostgresApiKeyRegistry("postgresql://unused", b"p" * 32)
+        with patch("psycopg.connect", return_value=connection):
+            with self.assertRaises(ApiKeyError):
+                registry._connect(__import__("psycopg"))
+        self.assertTrue(connection.closed)
+
 if __name__ == "__main__":
     unittest.main()

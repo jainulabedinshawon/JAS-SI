@@ -64,8 +64,10 @@ class TestCustomerApiKeySecurityBoundary(unittest.TestCase):
             cur.execute(f'GRANT jas_si_customer_runtime TO "{cls.identity_login}" WITH INHERIT FALSE, SET TRUE, ADMIN FALSE')
             cur.execute(f'GRANT jas_si_customer_key_runtime TO "{cls.key_login}" WITH INHERIT FALSE, SET TRUE, ADMIN FALSE')
 
-        cls.identity_dsn = make_conninfo(cls.admin_dsn, user=cls.identity_login, password=cls.identity_password, options="-c role=jas_si_customer_runtime")
-        cls.key_dsn = make_conninfo(cls.admin_dsn, user=cls.key_login, password=cls.key_password, options="-c role=jas_si_customer_key_runtime")
+        # Do not preselect roles in DSN: exercise application-owned,
+        # transaction-local activation for both dedicated customer logins.
+        cls.identity_dsn = make_conninfo(cls.admin_dsn, user=cls.identity_login, password=cls.identity_password)
+        cls.key_dsn = make_conninfo(cls.admin_dsn, user=cls.key_login, password=cls.key_password)
         cls.identity_pepper = b"customer-identity-test-pepper-32-bytes-minimum"
         cls.api_pepper = b"customer-api-key-test-pepper-32-bytes-minimum"
         cls.identity = PostgresCustomerIdentityStore(cls.identity_dsn, cls.identity_pepper)
@@ -208,7 +210,7 @@ class TestCustomerApiKeySecurityBoundary(unittest.TestCase):
         # The hostile custom GUC and SECURITY DEFINER call must share the exact
         # same connection/transaction; a wrapper call on another connection
         # would not test whether caller-controlled session state changes scope.
-        with psycopg.connect(self.key_dsn) as conn, conn.cursor() as cur:
+        with self.registry._connect(psycopg) as conn, conn.cursor() as cur:
             cur.execute(
                 "SELECT pg_catalog.set_config('jas_si.tenant_id', %s, true)",
                 (str(tenant_b),),
@@ -217,7 +219,7 @@ class TestCustomerApiKeySecurityBoundary(unittest.TestCase):
                 cur.execute("SELECT * FROM public.jas_si_api_keys")
             conn.rollback()
 
-        with psycopg.connect(self.key_dsn) as conn, conn.cursor() as cur:
+        with self.registry._connect(psycopg) as conn, conn.cursor() as cur:
             cur.execute(
                 "SELECT pg_catalog.set_config('jas_si.tenant_id', %s, true)",
                 (str(tenant_b),),
@@ -252,12 +254,15 @@ class TestCustomerApiKeySecurityBoundary(unittest.TestCase):
             "jas_si_audit_events", "jas_si_audit_chain_state",
             "jas_si_customer_accounts", "jas_si_customer_auth_tokens", "jas_si_customer_sessions",
         )
-        with psycopg.connect(self.key_dsn) as conn, conn.cursor() as cur:
-            for table in protected:
-                with self.subTest(table=table):
+        for table in protected:
+            with self.subTest(table=table):
+                with self.registry._connect(psycopg) as conn, conn.cursor() as cur:
                     with self.assertRaises(psycopg.errors.InsufficientPrivilege):
                         cur.execute(f"SELECT * FROM public.{table} LIMIT 1")
-                    conn.rollback()
+        # Every connection independently activates the customer role; a
+        # failed privilege probe must not be followed by queries in an aborted
+        # transaction or after ROLLBACK has reset SET LOCAL ROLE.
+        with self.registry._connect(psycopg) as conn, conn.cursor() as cur:
             cur.execute("SELECT has_function_privilege(current_user,'public.customer_api_key_list(bytea)','EXECUTE'), has_function_privilege(current_user,'public.jas_si_customer_key_append_audit(jsonb)','EXECUTE')")
             self.assertEqual(cur.fetchone(), (True, False))
 
