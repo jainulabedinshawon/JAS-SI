@@ -228,8 +228,12 @@ async function loadApiKeys(){
  const list=document.getElementById('key-list');list.replaceChildren();
  try{
   const response=await fetch('/v1/customer/api-keys',{credentials:'same-origin'});
-  if(!response.ok)throw new Error('API key management is not enabled for this account yet.');
-  const data=await response.json();
+  let data={};
+  try{data=await response.json()}catch(_){}
+  if(!response.ok){
+   const detail=typeof data.detail==='string'&&data.detail.trim()?data.detail.trim():`API key list request failed (HTTP ${response.status}).`;
+   throw new Error(detail);
+  }
   for(const key of data.items){
    const item=document.createElement('li');
    const label=document.createElement('span');
