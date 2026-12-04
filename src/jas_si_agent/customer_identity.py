@@ -66,6 +66,24 @@ class PostgresCustomerIdentityStore:
     def _digest(self, token: str) -> bytes:
         return hmac.new(self._pepper, token.encode("utf-8"), hashlib.sha256).digest()
 
+    def _connect(self):
+        """Connect with the dedicated login, then explicitly assume its narrow runtime role.
+
+        The login role is intentionally NOINHERIT. A DSN that merely authenticates
+        as that login does not activate runtime privileges; every connection must
+        perform this SET ROLE before calling the database-owned identity routines.
+        """
+        import psycopg
+
+        conn = psycopg.connect(self._dsn)
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SET ROLE jas_si_customer_runtime")
+        except Exception:
+            conn.close()
+            raise
+        return conn
+
     @staticmethod
     def _new_token() -> str:
         return secrets.token_urlsafe(32)
@@ -73,7 +91,7 @@ class PostgresCustomerIdentityStore:
     def verify_schema(self) -> bool:
         """Fail closed unless connected as the dedicated least-privilege identity role."""
         import psycopg
-        with psycopg.connect(self._dsn) as conn, conn.cursor() as cur:
+        with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
                 """SELECT effective.rolname, effective.rolsuper, effective.rolbypassrls,
                           effective.rolcanlogin,
@@ -117,7 +135,7 @@ class PostgresCustomerIdentityStore:
         runtime EXECUTE grants, and absence of PUBLIC EXECUTE are required too.
         """
         import psycopg
-        with psycopg.connect(self._dsn) as conn, conn.cursor() as cur:
+        with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
                 """SELECT
                        to_regclass('public.jas_si_customer_accounts') IS NOT NULL,
@@ -254,7 +272,7 @@ class PostgresCustomerIdentityStore:
     def verify_usage_read_boundary(self) -> bool:
         """Fail closed unless usage reads are session-bound database routines only."""
         import psycopg
-        with psycopg.connect(self._dsn) as conn, conn.cursor() as cur:
+        with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
                 """SELECT current_user = 'jas_si_customer_runtime'
                           AND to_regclass('public.jas_si_usage_events') IS NOT NULL
@@ -335,7 +353,7 @@ class PostgresCustomerIdentityStore:
         expires = datetime.now(timezone.utc) + self._verification_ttl
         import psycopg
         try:
-            with psycopg.connect(self._dsn) as conn, conn.cursor() as cur:
+            with self._connect() as conn, conn.cursor() as cur:
                 cur.execute("SELECT * FROM public.customer_register(%s,%s,%s,%s,%s,%s,%s,%s)", (email.strip(), normalized, organization, account_id, tenant_id, token_id, self._digest(token), expires))
                 row = cur.fetchone()
             if row is None:
@@ -360,7 +378,7 @@ class PostgresCustomerIdentityStore:
         expires = datetime.now(timezone.utc) + ttl
         import psycopg
         try:
-            with psycopg.connect(self._dsn) as conn, conn.cursor() as cur:
+            with self._connect() as conn, conn.cursor() as cur:
                 cur.execute("SELECT * FROM public.customer_issue_link(%s,%s,%s,%s,%s)", (normalized, purpose, token_id, self._digest(token), expires))
                 row = cur.fetchone()
             return CustomerLink(row[0], row[1], purpose, token, row[4]) if row else None
@@ -383,7 +401,7 @@ class PostgresCustomerIdentityStore:
         session_expiry = datetime.now(timezone.utc) + self._session_ttl if create_session else None
         import psycopg
         try:
-            with psycopg.connect(self._dsn) as conn, conn.cursor() as cur:
+            with self._connect() as conn, conn.cursor() as cur:
                 cur.execute("SELECT * FROM public.customer_consume_link(%s,%s,%s,%s,%s)", (self._digest(token), purpose, session_id, self._digest(session_token) if session_token else None, session_expiry))
                 row = cur.fetchone()
             if row is None:
@@ -399,7 +417,7 @@ class PostgresCustomerIdentityStore:
         if not isinstance(token, str) or not 32 <= len(token) <= 128:
             return None
         import psycopg
-        with psycopg.connect(self._dsn) as conn, conn.cursor() as cur:
+        with self._connect() as conn, conn.cursor() as cur:
             cur.execute("SELECT * FROM public.customer_authenticate_session(%s)", (self._digest(token),))
             row = cur.fetchone()
         return CustomerAccount(*row) if row else None
@@ -408,7 +426,7 @@ class PostgresCustomerIdentityStore:
         if not isinstance(token, str) or not 32 <= len(token) <= 128:
             return False
         import psycopg
-        with psycopg.connect(self._dsn) as conn, conn.cursor() as cur:
+        with self._connect() as conn, conn.cursor() as cur:
             cur.execute("SELECT public.customer_revoke_session(%s)", (self._digest(token),))
             row = cur.fetchone()
         return bool(row and row[0])
@@ -421,7 +439,7 @@ class PostgresCustomerIdentityStore:
             raise CustomerIdentityError("Usage start time must be timezone-aware")
         import psycopg
         try:
-            with psycopg.connect(self._dsn) as conn, conn.cursor() as cur:
+            with self._connect() as conn, conn.cursor() as cur:
                 cur.execute(
                     "SELECT * FROM public.customer_usage_summary(%s,%s)",
                     (self._digest(session_token), since.astimezone(timezone.utc)),
@@ -466,7 +484,7 @@ class PostgresCustomerIdentityStore:
             before = before.astimezone(timezone.utc)
         import psycopg
         try:
-            with psycopg.connect(self._dsn) as conn, conn.cursor() as cur:
+            with self._connect() as conn, conn.cursor() as cur:
                 cur.execute(
                     "SELECT * FROM public.customer_usage_events(%s,%s,%s,%s)",
                     (self._digest(session_token), limit, before, cursor_id),
