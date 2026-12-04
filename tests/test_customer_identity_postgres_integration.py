@@ -284,6 +284,26 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
         self.assertEqual(link.purpose, "verify_email")
         self.store.verify_email(link.token)
 
+    def test_identity_security_boundary_fails_closed_when_active_tenant_policy_is_missing(self):
+        with psycopg.connect(self.admin_dsn, autocommit=True) as conn, conn.cursor() as cur:
+            cur.execute(
+                "DROP POLICY jas_si_tenants_customer_identity_owner_read_active "
+                "ON public.jas_si_tenants"
+            )
+            try:
+                self.assertFalse(
+                    self.store.verify_security_boundary(),
+                    "Identity readiness must fail closed when active-tenant SELECT policy is missing",
+                )
+            finally:
+                cur.execute("""
+                    CREATE POLICY jas_si_tenants_customer_identity_owner_read_active
+                    ON public.jas_si_tenants
+                    FOR SELECT
+                    TO jas_si_customer_identity_owner
+                    USING (status = 'active')
+                """)
+
     def test_active_tenant_select_policy_allows_pending_verification_resend(self):
         self.store.register(self.email, self.organization)
         with psycopg.connect(self.admin_dsn) as conn, conn.cursor() as cur:
