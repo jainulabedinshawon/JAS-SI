@@ -292,8 +292,10 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
 
     def test_shared_rate_limit_is_atomic_and_shared_across_instances(self):
         pepper = b"customer-rate-limit-test-pepper-32-bytes-minimum"
-        first = PostgresCustomerRateLimiter(self.dsn, pepper)
-        second = PostgresCustomerRateLimiter(self.dsn, pepper)
+        # Exercise the production model: authenticate with the restricted LOGIN
+        # principal and let the limiter activate its runtime role transactionally.
+        first = PostgresCustomerRateLimiter(self.login_dsn, pepper)
+        second = PostgresCustomerRateLimiter(self.login_dsn, pepper)
         ip = "203.0.113.77"
         with psycopg.connect(self.admin_dsn) as conn, conn.cursor() as cur:
             cur.execute(
