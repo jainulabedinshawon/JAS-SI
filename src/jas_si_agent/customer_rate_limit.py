@@ -57,6 +57,29 @@ class PostgresCustomerRateLimiter:
                     cursor.execute(
                         """SELECT
                               current_user = 'jas_si_customer_runtime'
+                              AND session_user <> current_user
+                              AND EXISTS (
+                                  SELECT 1
+                                    FROM pg_catalog.pg_roles AS login
+                                    JOIN pg_catalog.pg_auth_members AS membership
+                                      ON membership.member = login.oid
+                                    JOIN pg_catalog.pg_roles AS effective
+                                      ON effective.oid = membership.roleid
+                                   WHERE login.rolname = session_user
+                                     AND login.rolcanlogin
+                                     AND NOT login.rolsuper
+                                     AND NOT login.rolbypassrls
+                                     AND NOT login.rolcreatedb
+                                     AND NOT login.rolcreaterole
+                                     AND NOT login.rolreplication
+                                     AND NOT login.rolinherit
+                                     AND (SELECT count(*) FROM pg_catalog.pg_auth_members
+                                           WHERE member = login.oid) = 1
+                                     AND effective.rolname = 'jas_si_customer_runtime'
+                                     AND NOT membership.admin_option
+                                     AND NOT membership.inherit_option
+                                     AND membership.set_option
+                              )
                               AND rate_table.oid IS NOT NULL
                               AND pg_catalog.pg_get_userbyid(rate_table.relowner)
                                   = 'jas_si_customer_rate_limit_owner'
