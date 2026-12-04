@@ -375,6 +375,15 @@ jobs:
               """)
               if cur.fetchone()[0]:
                   raise SystemExit("Customer identity active-tenant RLS policy or narrow ACL was not repaired")
+              cur.execute("""
+                  INSERT INTO public.jas_si_tenants (tenant_id,tenant_name,status)
+                  VALUES (
+                    'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+                    'customer-identity-rls-policy-fixture',
+                    'active'
+                  )
+                  ON CONFLICT (tenant_id) DO UPDATE SET status='active'
+              """)
               cur.execute("SET ROLE jas_si_customer_identity_owner")
               cur.execute("SELECT tenant_id FROM public.jas_si_tenants WHERE status='active' FOR SHARE")
               if not cur.fetchall():
