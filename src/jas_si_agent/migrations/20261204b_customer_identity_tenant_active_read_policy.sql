@@ -29,7 +29,7 @@ BEGIN
                    WHERE polrelid='public.jas_si_tenants'::regclass
                      AND polname='jas_si_tenants_customer_identity_owner_read_active'),
                  'public.jas_si_tenants'::regclass
-               ) = '(status = ''active''::text)'
+               ) = '((status)::text = ''active''::text)'
     ) THEN
         RAISE EXCEPTION 'Customer identity active-tenant SELECT policy is missing or too broad';
     END IF;
