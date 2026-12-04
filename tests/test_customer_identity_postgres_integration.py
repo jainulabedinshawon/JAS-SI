@@ -283,6 +283,49 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
         self.assertEqual(link.purpose, "verify_email")
         self.store.verify_email(link.token)
 
+    def test_active_tenant_select_policy_allows_pending_verification_resend(self):
+        self.store.register(self.email, self.organization)
+        with psycopg.connect(self.admin_dsn) as conn, conn.cursor() as cur:
+            cur.execute("""
+                SELECT
+                    EXISTS (
+                        SELECT 1 FROM pg_catalog.pg_policies
+                         WHERE schemaname='public'
+                           AND tablename='jas_si_tenants'
+                           AND policyname='jas_si_tenants_customer_identity_owner_read_active'
+                           AND cmd='SELECT'
+                           AND roles @> ARRAY['jas_si_customer_identity_owner']::name[]
+                    ),
+                    pg_catalog.has_table_privilege(
+                        'jas_si_customer_identity_owner',
+                        'public.jas_si_tenants','SELECT'
+                    ),
+                    pg_catalog.has_column_privilege(
+                        'jas_si_customer_identity_owner',
+                        'public.jas_si_tenants','tenant_id','SELECT'
+                    ),
+                    pg_catalog.has_column_privilege(
+                        'jas_si_customer_identity_owner',
+                        'public.jas_si_tenants','status','SELECT'
+                    ),
+                    pg_catalog.has_column_privilege(
+                        'jas_si_customer_identity_owner',
+                        'public.jas_si_tenants','provisioning_lock_version','UPDATE'
+                    )
+            """)
+            policy_exists, table_select, tenant_id_select, status_select, lock_update = cur.fetchone()
+        self.assertTrue(policy_exists)
+        self.assertFalse(table_select, "Identity owner must not receive table-wide tenant SELECT")
+        self.assertTrue(tenant_id_select)
+        self.assertTrue(status_select)
+        self.assertTrue(lock_update)
+
+        link = self.store.issue_verification_link(self.email)
+        self.assertIsNotNone(link, "Active tenant pending account must receive a verification link")
+        self.assertEqual(link.purpose, "verify_email")
+        account = self.store.verify_email(link.token)
+        self.assertEqual(account.status, "active")
+
     def test_shared_rate_limit_is_atomic_and_shared_across_instances(self):
         pepper = b"customer-rate-limit-test-pepper-32-bytes-minimum"
         first = PostgresCustomerRateLimiter(self.dsn, pepper)
