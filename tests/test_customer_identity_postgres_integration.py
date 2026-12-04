@@ -23,7 +23,10 @@ except ImportError:
     make_conninfo = None
 
 from jas_si_agent.api_key_registry import PostgresApiKeyRegistry
-from jas_si_agent.customer_rate_limit import PostgresCustomerRateLimiter
+from jas_si_agent.customer_rate_limit import (
+    CustomerRateLimitError,
+    PostgresCustomerRateLimiter,
+)
 from jas_si_agent.customer_identity import (
     CustomerIdentityConflict,
     CustomerIdentityError,
@@ -292,8 +295,10 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
 
     def test_shared_rate_limit_is_atomic_and_shared_across_instances(self):
         pepper = b"customer-rate-limit-test-pepper-32-bytes-minimum"
-        first = PostgresCustomerRateLimiter(self.dsn, pepper)
-        second = PostgresCustomerRateLimiter(self.dsn, pepper)
+        # Exercise the production model: authenticate with the restricted LOGIN
+        # principal and let the limiter activate its runtime role transactionally.
+        first = PostgresCustomerRateLimiter(self.login_dsn, pepper)
+        second = PostgresCustomerRateLimiter(self.login_dsn, pepper)
         ip = "203.0.113.77"
         with psycopg.connect(self.admin_dsn) as conn, conn.cursor() as cur:
             cur.execute(
@@ -301,10 +306,12 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                 (first._bucket_key(ip),),
             )
         self.assertTrue(first.verify_schema())
-        self.assertFalse(
-            PostgresCustomerRateLimiter(self.admin_dsn, pepper).verify_schema(),
-            "Administrative DSN must not pass the customer rate-limiter role guard",
-        )
+        with self.assertRaisesRegex(
+            CustomerRateLimitError,
+            "schema verification failed",
+            msg="Administrative DSN must fail closed at the customer rate-limiter role guard",
+        ):
+            PostgresCustomerRateLimiter(self.admin_dsn, pepper).verify_schema()
         self.assertEqual(first.check(ip, limit=2, window_seconds=60)[0], True)
         self.assertEqual(second.check(ip, limit=2, window_seconds=60)[0], True)
         allowed, retry_after = first.check(ip, limit=2, window_seconds=60)
@@ -316,7 +323,7 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
         # Mutate ACLs as the schema owner and verify through the separate
         # customer-runtime connection. Always restore the migration grants.
         limiter = PostgresCustomerRateLimiter(
-            self.dsn, b"customer-rate-limit-test-pepper-32-bytes-minimum"
+            self.login_dsn, b"customer-rate-limit-test-pepper-32-bytes-minimum"
         )
         with psycopg.connect(self.admin_dsn, autocommit=True) as conn:
             with conn.cursor() as cur:
@@ -349,7 +356,7 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
 
     def test_rate_limit_persists_only_keyed_ip_digest(self):
         limiter = PostgresCustomerRateLimiter(
-            self.dsn, b"customer-rate-limit-test-pepper-32-bytes-minimum"
+            self.login_dsn, b"customer-rate-limit-test-pepper-32-bytes-minimum"
         )
         ip = "198.51.100.23"
         key = limiter._bucket_key(ip)
@@ -366,7 +373,7 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
 
     def test_rate_limit_cleanup_removes_old_buckets_in_bounded_batches(self):
         limiter = PostgresCustomerRateLimiter(
-            self.dsn, b"customer-rate-limit-test-pepper-32-bytes-minimum"
+            self.login_dsn, b"customer-rate-limit-test-pepper-32-bytes-minimum"
         )
         stale_key = uuid.uuid4().bytes + uuid.uuid4().bytes
         active_ip = "198.51.100.24"
