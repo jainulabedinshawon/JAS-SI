@@ -23,6 +23,19 @@ class PostgresCustomerRateLimiter:
         self._dsn = dsn.strip()
         self._pepper = pepper
 
+    def _connect(self):
+        """Authenticate as the dedicated login and assume only the runtime role."""
+        import psycopg
+
+        connection = psycopg.connect(self._dsn)
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SET ROLE jas_si_customer_runtime")
+        except Exception:
+            connection.close()
+            raise
+        return connection
+
     def _bucket_key(self, client_ip: str) -> bytes:
         try:
             normalized = ipaddress.ip_address(client_ip).compressed
@@ -39,7 +52,7 @@ class PostgresCustomerRateLimiter:
         import psycopg
 
         try:
-            with psycopg.connect(self._dsn) as connection:
+            with self._connect() as connection:
                 with connection.cursor() as cursor:
                     cursor.execute(
                         """SELECT
@@ -118,7 +131,7 @@ class PostgresCustomerRateLimiter:
 
         bucket_key = self._bucket_key(client_ip)
         try:
-            with psycopg.connect(self._dsn) as connection:
+            with self._connect() as connection:
                 with connection.cursor() as cursor:
                     cursor.execute(
                         "SELECT allowed,retry_after_seconds "
