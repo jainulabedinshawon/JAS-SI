@@ -49,7 +49,7 @@ button.secondary{background:#e8edf5;color:#182b4a}#notice{padding:12px;border-ra
 <form id="create-key">
 <label for="key-name">Key name</label><input id="key-name" maxlength="120" required>
 <label for="key-scope">Permission</label>
-<select id="key-scope"><option value="authorization:check">Authorization check</option><option value="outcomes:submit">Submit outcomes</option><option value="github:evidence:verify">Verify GitHub evidence</option><option value="usage:read">Read usage</option></select>
+<select id="key-scope"><option value="authorization:check">Authorization check</option><option value="outcomes:submit">Submit outcomes</option><option value="github:evidence:verify">Verify GitHub evidence</option><option value="usage:read">Read usage</option><!-- JAS-SI_PREVIEW_AGENT_TASK_SCOPE --></select>
 <label for="key-expiry">Expires in days</label><input id="key-expiry" type="number" min="1" max="365" value="90" required>
 <button type="submit">Create API key</button>
 </form>

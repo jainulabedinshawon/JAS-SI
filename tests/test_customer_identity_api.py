@@ -126,6 +126,18 @@ class FakeCustomerEmailSender:
 
 
 class TestCustomerIdentityApi(unittest.TestCase):
+    def test_customer_runtime_dsn_preserves_existing_options_and_forces_runtime_role(self):
+        from psycopg.conninfo import conninfo_to_dict
+
+        dsn = (
+            "postgresql://customer_login:secret@localhost/neondb"
+            "?sslmode=require&options=-c%20application_name%3Djas-si"
+        )
+        parsed = conninfo_to_dict(api._customer_runtime_dsn(dsn))
+        self.assertEqual(parsed["sslmode"], "require")
+        self.assertIn("-c application_name=jas-si", parsed["options"])
+        self.assertIn("-c role=jas_si_customer_runtime", parsed["options"])
+
     def setUp(self):
         # Customer-route tests exercise endpoint behavior with the explicit
         # in-process test limiter, never Preview/Production fail-closed mode.
@@ -387,6 +399,28 @@ class TestCustomerIdentityApi(unittest.TestCase):
         self.assertIn("create-key", response.text)
         self.assertIn("usage-events", response.text)
 
+    def test_agent_task_write_scope_is_visible_only_for_preview_one_time_gate(self):
+        preview_settings = replace(
+            api.settings,
+            environment="preview",
+            agent_task_one_time_gate_enabled=True,
+        )
+        with patch.object(api, "settings", preview_settings):
+            preview = self.client.get("/customer")
+        self.assertIn('value="agent:tasks:write"', preview.text)
+        self.assertIn("one-time gate", preview.text)
+
+        for environment, gate_enabled in (("preview", False), ("production", True)):
+            restricted_settings = replace(
+                api.settings,
+                environment=environment,
+                agent_task_one_time_gate_enabled=gate_enabled,
+            )
+            with patch.object(api, "settings", restricted_settings):
+                restricted = self.client.get("/customer")
+            self.assertNotIn('value="agent:tasks:write"', restricted.text)
+            self.assertNotIn("JAS-SI_PREVIEW_AGENT_TASK_SCOPE", restricted.text)
+
 
     def test_vercel_preserved_client_ip_takes_precedence_over_generic_forwarded_header(self):
         request = SimpleNamespace(
@@ -429,16 +463,77 @@ class TestCustomerIdentityApi(unittest.TestCase):
 
 
 
-    def test_shared_rate_limit_failure_fails_closed_before_sending_email(self):
+    def test_trusted_client_ip_failure_is_preserved_before_sending_email(self):
+        with patch.object(
+            api,
+            "_customer_client_ip",
+            side_effect=api.HTTPException(
+                status_code=503,
+                detail="Trusted customer client address is unavailable",
+            ),
+        ):
+            response = self.client.post(
+                "/v1/customer/login",
+                json={"email": "user@example.test"},
+            )
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            response.json()["detail"],
+            "Trusted customer client address is unavailable",
+        )
+        self.assertEqual(self.sender.sent, [])
+
+    def test_shared_rate_limit_failure_fails_closed_and_logs_only_safe_diagnostics(self):
         self.limiter.check = lambda *args, **kwargs: (_ for _ in ()).throw(
-            RuntimeError("database unavailable")
+            RuntimeError(
+                "database unavailable for user@example.test at 198.51.100.44 "
+                "postgresql://user:secret@example.test/db"
+            )
         )
-        response = self.client.post(
-            "/v1/customer/login",
-            json={"email": "user@example.test"},
-        )
+        with self.assertLogs(api.logger, level="ERROR") as captured:
+            response = self.client.post(
+                "/v1/customer/login",
+                json={"email": "user@example.test"},
+            )
         self.assertEqual(response.status_code, 503)
         self.assertEqual(self.sender.sent, [])
+        diagnostic = "\\n".join(captured.output)
+        self.assertIn('"event_type":"customer_rate_limit_failure"', diagnostic)
+        self.assertIn('"phase":"decision"', diagnostic)
+        self.assertIn('"exception_type":"RuntimeError"', diagnostic)
+        self.assertNotIn("user@example.test", diagnostic)
+        self.assertNotIn("198.51.100.44", diagnostic)
+        self.assertNotIn("secret", diagnostic)
+        self.assertNotIn("database unavailable", diagnostic)
+
+    def test_customer_rate_limit_initialization_logs_only_exception_type(self):
+        # setUp normally stubs the helper for endpoint tests; exercise the
+        # real constructor/verification boundary in this focused test.
+        self.limiter_patch.stop()
+        request = SimpleNamespace(
+            app=SimpleNamespace(state=SimpleNamespace())
+        )
+        with patch.object(
+            api,
+            "settings",
+            replace(
+                api.settings,
+                customer_database_url="postgresql://customer:secret@localhost/neondb",
+                customer_token_pepper=b"p" * 32,
+            ),
+        ), patch.object(
+            api,
+            "PostgresCustomerRateLimiter",
+            side_effect=RuntimeError("password=super-secret"),
+        ), self.assertLogs(api.logger, level="ERROR") as captured:
+            with self.assertRaises(api.HTTPException) as raised:
+                api._get_customer_rate_limiter(request)
+        self.assertEqual(raised.exception.status_code, 503)
+        diagnostic = "\n".join(captured.output)
+        self.assertIn('"phase":"initialization"', diagnostic)
+        self.assertIn('"exception_type":"RuntimeError"', diagnostic)
+        self.assertNotIn("super-secret", diagnostic)
+        self.assertNotIn("customer:secret", diagnostic)
 
 
     def test_usage_boundary_cache_is_bound_to_exact_store_instance(self):
@@ -472,6 +567,44 @@ class TestCustomerIdentityApi(unittest.TestCase):
         self.assertIn("document.getElementById('usage-events')", CUSTOMER_PORTAL_HTML)
         self.assertIn("document.getElementById('usage-more')", CUSTOMER_PORTAL_HTML)
 
+
+
+    def test_customer_rate_limit_initialization_logs_only_sanitized_sqlstate(self):
+        self.limiter_patch.stop()
+        request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
+
+        class FakeDatabaseError(Exception):
+            sqlstate = "28P01"
+
+        def fail_schema():
+            try:
+                raise FakeDatabaseError("password=must-never-be-logged")
+            except FakeDatabaseError as database_error:
+                raise api.CustomerRateLimitError(
+                    "Customer rate-limit schema verification failed"
+                ) from database_error
+
+        limiter = SimpleNamespace(verify_schema=fail_schema)
+        with patch.object(
+            api,
+            "settings",
+            replace(
+                api.settings,
+                customer_database_url="postgresql://customer:secret@localhost/neondb",
+                customer_token_pepper=b"p" * 32,
+            ),
+        ), patch.object(
+            api, "PostgresCustomerRateLimiter", return_value=limiter
+        ), self.assertLogs(api.logger, level="ERROR") as captured:
+            with self.assertRaises(api.HTTPException) as raised:
+                api._get_customer_rate_limiter(request)
+
+        self.assertEqual(raised.exception.status_code, 503)
+        diagnostic = "\\n".join(captured.output)
+        self.assertIn('"database_sqlstate":"28P01"', diagnostic)
+        self.assertIn('"cause_type":"FakeDatabaseError"', diagnostic)
+        self.assertNotIn("must-never-be-logged", diagnostic)
+        self.assertNotIn("customer:secret", diagnostic)
 
 
 if __name__ == "__main__":
