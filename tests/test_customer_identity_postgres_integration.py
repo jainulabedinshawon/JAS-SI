@@ -318,7 +318,7 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
         # Mutate ACLs as the schema owner and verify through the separate
         # customer-runtime connection. Always restore the migration grants.
         limiter = PostgresCustomerRateLimiter(
-            self.dsn, b"customer-rate-limit-test-pepper-32-bytes-minimum"
+            self.login_dsn, b"customer-rate-limit-test-pepper-32-bytes-minimum"
         )
         with psycopg.connect(self.admin_dsn, autocommit=True) as conn:
             with conn.cursor() as cur:
@@ -351,7 +351,7 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
 
     def test_rate_limit_persists_only_keyed_ip_digest(self):
         limiter = PostgresCustomerRateLimiter(
-            self.dsn, b"customer-rate-limit-test-pepper-32-bytes-minimum"
+            self.login_dsn, b"customer-rate-limit-test-pepper-32-bytes-minimum"
         )
         ip = "198.51.100.23"
         key = limiter._bucket_key(ip)
@@ -368,7 +368,7 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
 
     def test_rate_limit_cleanup_removes_old_buckets_in_bounded_batches(self):
         limiter = PostgresCustomerRateLimiter(
-            self.dsn, b"customer-rate-limit-test-pepper-32-bytes-minimum"
+            self.login_dsn, b"customer-rate-limit-test-pepper-32-bytes-minimum"
         )
         stale_key = uuid.uuid4().bytes + uuid.uuid4().bytes
         active_ip = "198.51.100.24"
