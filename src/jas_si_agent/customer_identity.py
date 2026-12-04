@@ -275,6 +275,29 @@ class PostgresCustomerIdentityStore:
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
                 """SELECT current_user = 'jas_si_customer_runtime'
+                          AND session_user <> current_user
+                          AND EXISTS (
+                              SELECT 1
+                                FROM pg_catalog.pg_roles AS login
+                                JOIN pg_catalog.pg_auth_members AS membership
+                                  ON membership.member = login.oid
+                                JOIN pg_catalog.pg_roles AS effective
+                                  ON effective.oid = membership.roleid
+                               WHERE login.rolname = session_user
+                                 AND login.rolcanlogin
+                                 AND NOT login.rolsuper
+                                 AND NOT login.rolbypassrls
+                                 AND NOT login.rolcreatedb
+                                 AND NOT login.rolcreaterole
+                                 AND NOT login.rolreplication
+                                 AND NOT login.rolinherit
+                                 AND (SELECT count(*) FROM pg_catalog.pg_auth_members
+                                       WHERE member = login.oid) = 1
+                                 AND effective.rolname = 'jas_si_customer_runtime'
+                                 AND NOT membership.admin_option
+                                 AND NOT membership.inherit_option
+                                 AND membership.set_option
+                          )
                           AND to_regclass('public.jas_si_usage_events') IS NOT NULL
                           AND NOT (
                               has_table_privilege(current_user,'public.jas_si_usage_events','SELECT')
