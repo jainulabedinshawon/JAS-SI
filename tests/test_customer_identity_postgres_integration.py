@@ -164,6 +164,7 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                 "20261121_security_audit_writer_boundary.sql",
                 "20261122_customer_rate_limit_owner_boundary.sql",
                 "20261130b_customer_identity_tenant_lock_acl_reassert.sql",
+                "20261204b_customer_identity_tenant_active_read_policy.sql",
             ):
                 migration_path = ROOT / "src" / "jas_si_agent" / "migrations" / name
                 try:
