@@ -356,7 +356,7 @@ jobs:
                              WHERE polrelid='public.jas_si_tenants'::regclass
                                AND polname='jas_si_tenants_customer_identity_owner_read_active'),
                            'public.jas_si_tenants'::regclass
-                         ) = '(status = ''active''::text)'
+                         ) = '((status)::text = ''active''::text)'
                     )
                     OR NOT pg_catalog.has_column_privilege(
                       'jas_si_customer_identity_owner','public.jas_si_tenants',
