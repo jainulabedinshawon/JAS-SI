@@ -149,7 +149,43 @@ class PostgresCustomerIdentityStore:
                          OR has_any_column_privilege(current_user, 'public.jas_si_customer_sessions', 'REFERENCES')
                          OR has_table_privilege(current_user, 'public.jas_si_customer_sessions', 'TRIGGER'),
                        has_table_privilege(current_user, 'public.jas_si_tenants', 'INSERT')
-                         OR has_any_column_privilege(current_user, 'public.jas_si_tenants', 'INSERT')
+                         OR has_any_column_privilege(current_user, 'public.jas_si_tenants', 'INSERT'),
+                       NOT (
+                           EXISTS (
+                               SELECT 1
+                                 FROM pg_catalog.pg_policy AS policy
+                                WHERE policy.polrelid = 'public.jas_si_tenants'::regclass
+                                  AND policy.polname = 'jas_si_tenants_customer_identity_owner_read_active'
+                                  AND policy.polcmd = 'r'
+                                  AND policy.polroles @> ARRAY[
+                                      (SELECT oid FROM pg_catalog.pg_roles
+                                        WHERE rolname='jas_si_customer_identity_owner')
+                                  ]::oid[]
+                                  AND pg_catalog.pg_get_expr(
+                                      policy.polqual, policy.polrelid
+                                  ) = '((status)::text = ''active''::text)'
+                           )
+                           AND NOT has_table_privilege(
+                               'jas_si_customer_identity_owner',
+                               'public.jas_si_tenants','SELECT'
+                           )
+                           AND has_column_privilege(
+                               'jas_si_customer_identity_owner',
+                               'public.jas_si_tenants','tenant_id','SELECT'
+                           )
+                           AND has_column_privilege(
+                               'jas_si_customer_identity_owner',
+                               'public.jas_si_tenants','status','SELECT'
+                           )
+                           AND has_column_privilege(
+                               'jas_si_customer_identity_owner',
+                               'public.jas_si_tenants','provisioning_lock_version','UPDATE'
+                           )
+                           AND NOT has_column_privilege(
+                               'jas_si_customer_identity_owner',
+                               'public.jas_si_tenants','status','UPDATE'
+                           )
+                       )
                 """
             )
             row = cur.fetchone()
