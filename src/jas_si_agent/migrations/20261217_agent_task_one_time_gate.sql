@@ -233,6 +233,14 @@ BEGIN
           'public.jas_si_agent_one_time_gate','UPDATE')
        OR pg_catalog.has_table_privilege('jas_si_runtime',
           'public.jas_si_agent_one_time_gate','DELETE')
+       OR pg_catalog.has_table_privilege('jas_si_runtime',
+          'public.jas_si_agent_one_time_gate','TRUNCATE')
+       OR pg_catalog.has_any_column_privilege('jas_si_runtime',
+          'public.jas_si_agent_one_time_gate','SELECT')
+       OR pg_catalog.has_any_column_privilege('jas_si_runtime',
+          'public.jas_si_agent_one_time_gate','INSERT')
+       OR pg_catalog.has_any_column_privilege('jas_si_runtime',
+          'public.jas_si_agent_one_time_gate','UPDATE')
        OR pg_catalog.has_function_privilege('jas_si_runtime',
           'public.jas_si_agent_one_time_gate_open(uuid,text,text,integer)','EXECUTE')
        OR pg_catalog.has_function_privilege('jas_si_runtime',
