@@ -8,12 +8,15 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import logging
 import hmac
 import secrets
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Iterable
+
+logger = logging.getLogger(__name__)
 
 KEY_PREFIX = "jassi_live_"
 KEY_SECRET_BYTES = 32
@@ -716,18 +719,21 @@ class PostgresApiKeyRegistry:
 
     def customer_list_keys(self, session_token: str) -> list[dict]:
         """List keys only after PostgreSQL independently authenticates the session."""
+        stage = "import_psycopg"
         try:
             import psycopg
 
-            # Include the role, isolation, and routine readiness checks in the
-            # same sanitized error boundary as the database list operation.
-            # A connection/permission failure during preflight must never leak
-            # as an unhandled HTTP 500 from the customer portal endpoint.
+            # Keep diagnostics deliberately metadata-only: never log the
+            # session token, pepper, DSN, SQL parameters, or exception message.
+            stage = "runtime_boundary"
             self._require_customer_runtime_boundary()
+            stage = "session_digest"
             digest = self._customer_session_digest(session_token)
+            stage = "database_list"
             with self._connect(psycopg) as connection, connection.cursor() as cursor:
                 cursor.execute("SELECT * FROM public.customer_api_key_list(%s)", (digest,))
                 rows = cursor.fetchall()
+            stage = "serialize_rows"
             return [
                 {
                     "key_id": str(r[0]), "key_name": r[1], "key_prefix": r[2],
@@ -738,9 +744,19 @@ class PostgresApiKeyRegistry:
                     "revoked_at": r[8].isoformat() if r[8] else None,
                 } for r in rows
             ]
-        except ApiKeyError:
+        except ApiKeyError as exc:
+            root = exc.__cause__ or exc
+            reason = exc.args[0] if exc.args and isinstance(exc.args[0], str) else None
+            logger.warning(
+                "customer_api_key_list_failed stage=%s error_type=%s sqlstate=%s reason=%s",
+                stage, type(root).__name__, getattr(root, "sqlstate", None), reason,
+            )
             raise
         except Exception as exc:
+            logger.warning(
+                "customer_api_key_list_failed stage=%s error_type=%s sqlstate=%s",
+                stage, type(exc).__name__, getattr(exc, "sqlstate", None),
+            )
             raise ApiKeyError("Unable to list customer API keys") from exc
 
     def customer_issue_key(self, session_token: str, key_name: str, scopes: Iterable[str], expires_at: datetime | None = None) -> IssuedApiKey:
