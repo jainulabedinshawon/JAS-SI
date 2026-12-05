@@ -364,6 +364,24 @@ class TestCustomerIdentityApi(unittest.TestCase):
             self.assertEqual(revoked.status_code, 200)
             self.assertTrue(revoked.json()["revoked"])
 
+    def test_customer_api_key_list_sanitizes_unexpected_registry_failures(self):
+        self.client.post(
+            "/v1/customer/session", json={"token": self.store.login_link.token}
+        )
+        registry = SimpleNamespace(
+            customer_list_keys=lambda session_token: (_ for _ in ()).throw(
+                RuntimeError("sensitive database connection details")
+            )
+        )
+        with patch.object(api, "_get_customer_api_key_registry", return_value=registry):
+            response = self.client.get("/v1/customer/api-keys")
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            response.json()["detail"],
+            "Customer API keys are temporarily unavailable",
+        )
+        self.assertNotIn("sensitive database connection details", response.text)
+
     def test_customer_api_key_rejects_unapproved_scope(self):
         self.client.post(
             "/v1/customer/session", json={"token": self.store.login_link.token}
