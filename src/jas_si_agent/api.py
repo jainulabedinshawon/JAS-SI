@@ -1382,6 +1382,9 @@ def customer_list_api_keys(request: Request) -> dict:
     session_token = request.cookies.get("jassi_customer_session") or ""
     try:
         registry = _get_customer_api_key_registry()
+        if settings.environment == "preview":
+            # Authenticated, read-only connectivity diagnostic; never exposed in Production.
+            registry.preview_connection_probe()
         keys = registry.customer_list_keys(session_token)
     except Exception:
         # Registry construction can fail before customer_list_keys() is
