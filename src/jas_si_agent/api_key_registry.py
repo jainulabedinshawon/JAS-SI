@@ -716,10 +716,15 @@ class PostgresApiKeyRegistry:
 
     def customer_list_keys(self, session_token: str) -> list[dict]:
         """List keys only after PostgreSQL independently authenticates the session."""
-        import psycopg
-        self._require_customer_runtime_boundary()
-        digest = self._customer_session_digest(session_token)
         try:
+            import psycopg
+
+            # Include the role, isolation, and routine readiness checks in the
+            # same sanitized error boundary as the database list operation.
+            # A connection/permission failure during preflight must never leak
+            # as an unhandled HTTP 500 from the customer portal endpoint.
+            self._require_customer_runtime_boundary()
+            digest = self._customer_session_digest(session_token)
             with self._connect(psycopg) as connection, connection.cursor() as cursor:
                 cursor.execute("SELECT * FROM public.customer_api_key_list(%s)", (digest,))
                 rows = cursor.fetchall()
@@ -733,6 +738,8 @@ class PostgresApiKeyRegistry:
                     "revoked_at": r[8].isoformat() if r[8] else None,
                 } for r in rows
             ]
+        except ApiKeyError:
+            raise
         except Exception as exc:
             raise ApiKeyError("Unable to list customer API keys") from exc
 
