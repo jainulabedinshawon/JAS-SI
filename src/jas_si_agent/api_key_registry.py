@@ -8,12 +8,17 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import logging
+import re
+import time
 import hmac
 import secrets
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Iterable
+
+logger = logging.getLogger(__name__)
 
 KEY_PREFIX = "jassi_live_"
 KEY_SECRET_BYTES = 32
@@ -102,7 +107,16 @@ class PostgresApiKeyRegistry:
         if not isinstance(dsn, str) or not dsn.strip():
             raise ApiKeyError("Database DSN is required")
         _validate_pepper(pepper)
-        self._dsn = dsn.strip()
+        normalized_dsn = dsn.strip()
+        if (
+            len(normalized_dsn) >= 2
+            and normalized_dsn[0] == normalized_dsn[-1]
+            and normalized_dsn[0] in ("'", '"')
+        ):
+            normalized_dsn = normalized_dsn[1:-1].strip()
+        if not normalized_dsn:
+            raise ApiKeyError("Database DSN is required")
+        self._dsn = normalized_dsn
         self._pepper = pepper
         self._customer_session_pepper = customer_session_pepper
         if customer_session_pepper is not None and (not isinstance(customer_session_pepper, bytes) or len(customer_session_pepper) < 32):
@@ -714,15 +728,140 @@ class PostgresApiKeyRegistry:
             raise ApiKeyError("Customer session is invalid")
         return hmac.new(self._customer_session_pepper, token.encode("utf-8"), hashlib.sha256).digest()
 
+
+    @staticmethod
+    def _preview_connection_error_category(exc: Exception) -> str:
+        """Classify connection failures without logging driver error text."""
+        message = str(exc).lower()
+        if any(value in message for value in (
+            "could not translate host", "name or service not known",
+            "nodename nor servname", "temporary failure in name resolution",
+            "getaddrinfo failed",
+        )):
+            return "dns"
+        if (
+            "password authentication failed" in message
+            or "authentication failed" in message
+            or "no password supplied" in message
+        ):
+            return "authentication"
+        if any(value in message for value in ("ssl", "tls", "certificate", "cert verify")):
+            return "tls"
+        if "timeout" in message or "timed out" in message:
+            return "timeout"
+        return "connection"
+
+    def preview_connection_probe(self) -> bool:
+        """Run a read-only SELECT 1 using this exact DSN, without SET ROLE.
+
+        The API exposes this only after customer-session authentication and only
+        in Preview. One retry is permitted for connection establishment failures;
+        SQL execution failures are never retried.
+        """
+        import psycopg
+        from psycopg.conninfo import conninfo_to_dict
+
+        try:
+            info = conninfo_to_dict(self._dsn)
+        except Exception:
+            info = {}
+
+        def digest(value: object) -> str:
+            if not value:
+                return "unavailable"
+            return hashlib.sha256(str(value).encode("utf-8")).hexdigest()[:8]
+
+        database = str(info.get("dbname") or info.get("database") or "")
+        database_safe = database if re.fullmatch(r"[A-Za-z0-9_.-]{1,63}", database) else "unavailable"
+        sslmode = str(info.get("sslmode") or "libpq_default")
+        if sslmode not in {"disable", "allow", "prefer", "require", "verify-ca", "verify-full", "libpq_default"}:
+            sslmode = "custom"
+        metadata = {
+            "driver": getattr(psycopg, "__version__", "unknown"),
+            "sslmode": sslmode,
+            "host_sha256": digest(info.get("host")),
+            "database": database_safe,
+            "username_sha256": digest(info.get("user")),
+        }
+
+        for attempt in (1, 2):
+            started = time.monotonic()
+            try:
+                connection = psycopg.connect(self._dsn, connect_timeout=15)
+            except psycopg.OperationalError as exc:
+                elapsed_ms = round((time.monotonic() - started) * 1000)
+                category = self._preview_connection_error_category(exc)
+                if attempt == 1 and category != "authentication":
+                    continue
+                logger.warning(
+                    "customer_api_key_preview_connection_probe stage=connect status=failed "
+                    "category=%s error_type=%s sqlstate=%s attempt=%s connect_ms=%s "
+                    "driver=%s sslmode=%s host_sha256=%s database=%s username_sha256=%s",
+                    category, type(exc).__name__, getattr(exc, "sqlstate", None),
+                    attempt, elapsed_ms, metadata["driver"], metadata["sslmode"],
+                    metadata["host_sha256"], metadata["database"], metadata["username_sha256"],
+                )
+                raise ApiKeyError("Preview database connection probe failed") from exc
+            except Exception as exc:
+                elapsed_ms = round((time.monotonic() - started) * 1000)
+                logger.warning(
+                    "customer_api_key_preview_connection_probe stage=connect status=failed "
+                    "category=configuration error_type=%s sqlstate=%s attempt=%s connect_ms=%s "
+                    "driver=%s sslmode=%s host_sha256=%s database=%s username_sha256=%s",
+                    type(exc).__name__, getattr(exc, "sqlstate", None), attempt,
+                    elapsed_ms, metadata["driver"], metadata["sslmode"],
+                    metadata["host_sha256"], metadata["database"], metadata["username_sha256"],
+                )
+                raise ApiKeyError("Preview database connection probe failed") from exc
+
+            connect_ms = round((time.monotonic() - started) * 1000)
+            try:
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT 1")
+                    row = cursor.fetchone()
+                if not row or row[0] != 1:
+                    raise RuntimeError("SELECT 1 returned an unexpected result")
+            except Exception as exc:
+                logger.warning(
+                    "customer_api_key_preview_connection_probe stage=select_1 status=failed "
+                    "error_type=%s sqlstate=%s connect_ms=%s driver=%s sslmode=%s "
+                    "host_sha256=%s database=%s username_sha256=%s",
+                    type(exc).__name__, getattr(exc, "sqlstate", None), connect_ms,
+                    metadata["driver"], metadata["sslmode"], metadata["host_sha256"],
+                    metadata["database"], metadata["username_sha256"],
+                )
+                raise ApiKeyError("Preview database connection probe failed") from exc
+            finally:
+                connection.close()
+
+            logger.info(
+                "customer_api_key_preview_connection_probe stage=connect status=pass "
+                "probe=select_1 connect_ms=%s driver=%s sslmode=%s host_sha256=%s "
+                "database=%s username_sha256=%s",
+                connect_ms, metadata["driver"], metadata["sslmode"],
+                metadata["host_sha256"], metadata["database"], metadata["username_sha256"],
+            )
+            return True
+
+        raise ApiKeyError("Preview database connection probe failed")
+
     def customer_list_keys(self, session_token: str) -> list[dict]:
         """List keys only after PostgreSQL independently authenticates the session."""
-        import psycopg
-        self._require_customer_runtime_boundary()
-        digest = self._customer_session_digest(session_token)
+        stage = "import_psycopg"
         try:
+            import psycopg
+
+            # Keep diagnostics deliberately metadata-only: never log the
+            # session token, pepper, DSN, SQL parameters, or exception message.
+            stage = "runtime_boundary"
+            self._require_customer_runtime_boundary()
+            stage = "session_digest"
+            digest = self._customer_session_digest(session_token)
+            stage = "database_list"
             with self._connect(psycopg) as connection, connection.cursor() as cursor:
                 cursor.execute("SELECT * FROM public.customer_api_key_list(%s)", (digest,))
                 rows = cursor.fetchall()
+            stage = "serialize_rows"
             return [
                 {
                     "key_id": str(r[0]), "key_name": r[1], "key_prefix": r[2],
@@ -733,7 +872,19 @@ class PostgresApiKeyRegistry:
                     "revoked_at": r[8].isoformat() if r[8] else None,
                 } for r in rows
             ]
+        except ApiKeyError as exc:
+            root = exc.__cause__ or exc
+            reason = exc.args[0] if exc.args and isinstance(exc.args[0], str) else None
+            logger.warning(
+                "customer_api_key_list_failed stage=%s error_type=%s sqlstate=%s reason=%s",
+                stage, type(root).__name__, getattr(root, "sqlstate", None), reason,
+            )
+            raise
         except Exception as exc:
+            logger.warning(
+                "customer_api_key_list_failed stage=%s error_type=%s sqlstate=%s",
+                stage, type(exc).__name__, getattr(exc, "sqlstate", None),
+            )
             raise ApiKeyError("Unable to list customer API keys") from exc
 
     def customer_issue_key(self, session_token: str, key_name: str, scopes: Iterable[str], expires_at: datetime | None = None) -> IssuedApiKey:

@@ -364,6 +364,44 @@ class TestCustomerIdentityApi(unittest.TestCase):
             self.assertEqual(revoked.status_code, 200)
             self.assertTrue(revoked.json()["revoked"])
 
+
+    def test_customer_api_key_list_runs_connection_probe_only_in_preview(self):
+        from unittest.mock import Mock
+
+        self.client.post(
+            "/v1/customer/session", json={"token": self.store.login_link.token}
+        )
+        probe = Mock()
+        registry = SimpleNamespace(
+            preview_connection_probe=probe,
+            customer_list_keys=lambda session_token: [],
+        )
+        with patch.object(api, "settings", replace(api.settings, environment="preview")):
+            with patch.dict("os.environ", {"VERCEL_ENV": "preview"}):
+                with patch.object(api, "_get_api_rate_limiter", return_value=None):
+                    with patch.object(api, "_get_customer_api_key_registry", return_value=registry):
+                        response = self.client.get("/v1/customer/api-keys")
+        self.assertEqual(response.status_code, 200)
+        probe.assert_called_once_with()
+
+    def test_customer_api_key_list_sanitizes_unexpected_registry_failures(self):
+        self.client.post(
+            "/v1/customer/session", json={"token": self.store.login_link.token}
+        )
+        registry = SimpleNamespace(
+            customer_list_keys=lambda session_token: (_ for _ in ()).throw(
+                api.ApiKeyError("Unable to list customer API keys")
+            )
+        )
+        with patch.object(api, "_get_customer_api_key_registry", return_value=registry):
+            response = self.client.get("/v1/customer/api-keys")
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            response.json()["detail"],
+            "Customer API keys are temporarily unavailable",
+        )
+        self.assertNotIn("Unable to list customer API keys", response.text)
+
     def test_customer_api_key_rejects_unapproved_scope(self):
         self.client.post(
             "/v1/customer/session", json={"token": self.store.login_link.token}

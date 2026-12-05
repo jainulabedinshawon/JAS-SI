@@ -123,5 +123,58 @@ class TestApiKeyPrimitives(unittest.TestCase):
                 registry._connect(__import__("psycopg"))
         self.assertTrue(connection.closed)
 
+
+    def test_preview_connection_probe_uses_exact_dsn_and_only_select_one(self):
+        from jas_si_agent.api_key_registry import PostgresApiKeyRegistry
+
+        class Cursor:
+            def __init__(self): self.statements = []
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, sql): self.statements.append(sql)
+            def fetchone(self): return (1,)
+
+        class Connection:
+            def __init__(self): self.cursor_instance = Cursor(); self.closed = False
+            def cursor(self): return self.cursor_instance
+            def close(self): self.closed = True
+
+        dsn = "postgresql://probe_user:probe_password@db.example.test/neondb?sslmode=require"
+        connection = Connection()
+        registry = PostgresApiKeyRegistry(dsn, b"p" * 32)
+        with patch("psycopg.connect", return_value=connection) as connect:
+            self.assertTrue(registry.preview_connection_probe())
+        connect.assert_called_once_with(dsn, connect_timeout=15)
+        self.assertEqual(connection.cursor_instance.statements, ["SELECT 1"])
+        self.assertTrue(connection.closed)
+
+    def test_preview_connection_probe_retries_only_connection_failure(self):
+        import psycopg
+        from jas_si_agent.api_key_registry import PostgresApiKeyRegistry
+
+        class Cursor:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, sql): self.sql = sql
+            def fetchone(self): return (1,)
+
+        class Connection:
+            def __init__(self): self.closed = False
+            def cursor(self): return Cursor()
+            def close(self): self.closed = True
+
+        connection = Connection()
+        registry = PostgresApiKeyRegistry(
+            "postgresql://probe_user:probe_password@db.example.test/neondb",
+            b"p" * 32,
+        )
+        with patch("psycopg.connect", side_effect=[
+            psycopg.OperationalError("could not translate host name private-host"),
+            connection,
+        ]) as connect:
+            self.assertTrue(registry.preview_connection_probe())
+        self.assertEqual(connect.call_count, 2)
+        self.assertTrue(connection.closed)
+
 if __name__ == "__main__":
     unittest.main()
