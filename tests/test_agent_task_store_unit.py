@@ -114,6 +114,58 @@ class TestAgentTaskStoreValidation(unittest.TestCase):
             with self.assertRaises(AgentTaskAuditIntegrityError):
                 self._record_review()
 
+    def test_one_time_gate_schema_rejects_any_runtime_gate_table_privilege_drift(self):
+        class FakeCursor:
+            def __init__(self, gate_values):
+                self.calls = 0
+                self.gate_values = gate_values
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def execute(self, query, params=None):
+                self.calls += 1
+                self.last_query = query
+                self.last_params = params
+
+            def fetchone(self):
+                if self.calls == 1:
+                    return (True,) * 15
+                return self.gate_values
+
+        class FakeConnection:
+            def __init__(self, cursor):
+                self._cursor = cursor
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def cursor(self):
+                return self._cursor
+
+        for denied_check in range(13):
+            with self.subTest(denied_check=denied_check):
+                gate_values = [True] * 13
+                gate_values[denied_check] = False
+                cursor = FakeCursor(tuple(gate_values))
+                psycopg = ModuleType("psycopg")
+                psycopg.connect = lambda dsn, c=cursor: FakeConnection(c)
+                store = PostgresAgentTaskStore(
+                    "postgresql://test-only",
+                    one_time_gate=True,
+                )
+                with patch.dict(sys.modules, {"psycopg": psycopg}):
+                    self.assertFalse(store.verify_schema())
+                self.assertIn("has_table_privilege", cursor.last_query)
+                self.assertIn("has_any_column_privilege", cursor.last_query)
+                self.assertIn("'TRUNCATE'", cursor.last_query)
+
     def test_get_review_metadata_uses_tenant_scoped_database_routine(self):
         cursor = type("Cursor", (), {
             "__enter__": lambda self: self,
