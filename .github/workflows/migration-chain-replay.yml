@@ -146,6 +146,7 @@ jobs:
               # order explicitly rather than only the date-sorted clean chain.
               "20261215_github_task_capability_broker.sql",
               "20261216_agent_task_owner_tenant_select_scope.sql",
+              "20261204b_customer_identity_tenant_active_read_policy.sql",
               "20261202_agent_task_human_review_decisions.sql",
               "20261203_agent_task_human_review_queue.sql",
               "20261204_agent_task_review_tenant_pair_fk.sql",
