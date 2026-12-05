@@ -17,6 +17,7 @@ import ipaddress
 import hmac
 import json
 import logging
+import os
 import re
 import secrets
 import threading
@@ -1382,8 +1383,12 @@ def customer_list_api_keys(request: Request) -> dict:
     session_token = request.cookies.get("jassi_customer_session") or ""
     try:
         registry = _get_customer_api_key_registry()
-        if settings.environment == "preview":
-            # Authenticated, read-only connectivity diagnostic; never exposed in Production.
+        if (
+            settings.environment == "preview"
+            and os.getenv("VERCEL_ENV", "").strip().lower() == "preview"
+        ):
+            # Require both independent environment indicators; Production cannot opt in
+            # merely through an accidental JAS_SI_ENVIRONMENT override.
             registry.preview_connection_probe()
         keys = registry.customer_list_keys(session_token)
     except Exception:
