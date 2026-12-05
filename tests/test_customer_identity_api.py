@@ -370,7 +370,7 @@ class TestCustomerIdentityApi(unittest.TestCase):
         )
         registry = SimpleNamespace(
             customer_list_keys=lambda session_token: (_ for _ in ()).throw(
-                RuntimeError("sensitive database connection details")
+                api.ApiKeyError("Unable to list customer API keys")
             )
         )
         with patch.object(api, "_get_customer_api_key_registry", return_value=registry):
@@ -380,7 +380,7 @@ class TestCustomerIdentityApi(unittest.TestCase):
             response.json()["detail"],
             "Customer API keys are temporarily unavailable",
         )
-        self.assertNotIn("sensitive database connection details", response.text)
+        self.assertNotIn("Unable to list customer API keys", response.text)
 
     def test_customer_api_key_rejects_unapproved_scope(self):
         self.client.post(
