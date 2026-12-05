@@ -3,6 +3,12 @@
 -- transaction-local context consumed by this INSERT-only policy.
 ALTER TABLE public.jas_si_api_key_provisioning_runs ENABLE ROW LEVEL SECURITY;
 
+-- Table privileges and RLS policies are independent gates: grant only the
+-- three columns inserted by the SECURITY DEFINER owner routine.
+GRANT INSERT (run_id, key_id, tenant_id)
+    ON TABLE public.jas_si_api_key_provisioning_runs
+    TO jas_si_customer_key_owner;
+
 DROP POLICY IF EXISTS jas_si_customer_key_owner_run_insert
     ON public.jas_si_api_key_provisioning_runs;
 CREATE POLICY jas_si_customer_key_owner_run_insert
@@ -93,6 +99,25 @@ BEGIN
            AND 'jas_si_customer_key_owner'=ANY(roles)
     ) THEN
         RAISE EXCEPTION 'Customer API-key owner provisioning INSERT policy is missing';
+    END IF;
+    IF NOT (
+        pg_catalog.has_column_privilege(
+            'jas_si_customer_key_owner',
+            'public.jas_si_api_key_provisioning_runs',
+            'run_id', 'INSERT'
+        )
+        AND pg_catalog.has_column_privilege(
+            'jas_si_customer_key_owner',
+            'public.jas_si_api_key_provisioning_runs',
+            'key_id', 'INSERT'
+        )
+        AND pg_catalog.has_column_privilege(
+            'jas_si_customer_key_owner',
+            'public.jas_si_api_key_provisioning_runs',
+            'tenant_id', 'INSERT'
+        )
+    ) THEN
+        RAISE EXCEPTION 'Customer key owner is missing required provisioning INSERT column grants';
     END IF;
     IF EXISTS (
         SELECT 1 FROM pg_catalog.pg_policies
