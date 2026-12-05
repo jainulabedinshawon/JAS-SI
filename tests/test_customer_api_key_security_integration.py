@@ -51,6 +51,7 @@ class TestCustomerApiKeySecurityBoundary(unittest.TestCase):
                 "20261115_api_key_auth_boundary.sql",
                 "20261115z_api_key_auth_tenant_lock_reassert.sql",
                 "20261121_security_audit_writer_boundary.sql",
+                "20261205_customer_api_key_owner_provisioning_rls.sql",
             ]
             for name in migrations:
                 path = ROOT / "src" / "jas_si_agent" / "migrations" / name
