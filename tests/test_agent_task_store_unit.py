@@ -133,7 +133,7 @@ class TestAgentTaskStoreValidation(unittest.TestCase):
 
             def fetchone(self):
                 if self.calls == 1:
-                    return (True,) * 15
+                    return (True,) * 16
                 return self.gate_values
 
         class FakeConnection:
