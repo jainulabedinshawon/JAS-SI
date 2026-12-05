@@ -17,6 +17,7 @@ import ipaddress
 import hmac
 import json
 import logging
+import os
 import re
 import secrets
 import threading
@@ -1458,10 +1459,20 @@ def customer_usage_events(
 def customer_list_api_keys(request: Request) -> dict:
     _require_customer_session(request)
     session_token = request.cookies.get("jassi_customer_session") or ""
-    registry = _get_customer_api_key_registry()
     try:
+        registry = _get_customer_api_key_registry()
+        if (
+            settings.environment == "preview"
+            and os.getenv("VERCEL_ENV", "").strip().lower() == "preview"
+        ):
+            # Require both independent environment indicators; Production cannot opt in
+            # merely through an accidental JAS_SI_ENVIRONMENT override.
+            registry.preview_connection_probe()
         keys = registry.customer_list_keys(session_token)
-    except ApiKeyError:
+    except Exception:
+        # Registry construction can fail before customer_list_keys() is
+        # reached (for example, incomplete runtime configuration). Keep every
+        # backend failure inside the same sanitized availability boundary.
         raise HTTPException(status_code=503, detail="Customer API keys are temporarily unavailable") from None
     return {"items": keys, "count": len(keys)}
 
