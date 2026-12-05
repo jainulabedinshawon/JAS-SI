@@ -134,6 +134,7 @@ jobs:
               "20261129_agent_runtime_default_acl_boundary.sql",
               "20261130_customer_tenant_active_guard_reassert.sql",
               "20261130b_customer_identity_tenant_lock_acl_reassert.sql",
+              "20261204b_customer_identity_tenant_active_read_policy.sql",
               "20261201_github_installation_binding.sql",
               "20261202_github_webhook_inbox.sql",
               "20261203_api_key_provisioner_rls_policies.sql",
@@ -146,12 +147,12 @@ jobs:
               # order explicitly rather than only the date-sorted clean chain.
               "20261215_github_task_capability_broker.sql",
               "20261216_agent_task_owner_tenant_select_scope.sql",
-              "20261204b_customer_identity_tenant_active_read_policy.sql",
               "20261202_agent_task_human_review_decisions.sql",
               "20261203_agent_task_human_review_queue.sql",
               "20261204_agent_task_review_tenant_pair_fk.sql",
               "20261213_agent_task_db_principal_binding.sql",
               "20261214_agent_login_set_role_boundary.sql",
+              "20261217_agent_task_one_time_gate.sql",
               # Keep this policy cleanup last: it is a final-state assertion after all
               # historical-order migrations have had a chance to alter API-key policy.
               "20261204a_api_key_provisioner_select_policy_cleanup.sql",
@@ -274,6 +275,13 @@ jobs:
                               "FROM jas_si_customer_identity_owner"
                           )
                           print("Seeded customer tenant-lock policy/column-grant drift")
+                      if replay == 2 and name == "20261204b_customer_identity_tenant_active_read_policy.sql":
+                          # Recreate the exact active-tenant SELECT policy drift.
+                          cur.execute(
+                              "DROP POLICY IF EXISTS jas_si_tenants_customer_identity_owner_read_active "
+                              "ON public.jas_si_tenants"
+                          )
+                          print("Seeded missing customer active-tenant SELECT policy")
                       cur.execute(path.read_text(encoding="utf-8"))
                       if name == "20261203_agent_task_human_review_queue.sql":
                           if pre_human_review_task_catalog is None:
@@ -336,6 +344,20 @@ jobs:
                          AND cmd='UPDATE'
                          AND roles @> ARRAY['jas_si_customer_identity_owner']::name[]
                     )
+                    OR NOT EXISTS (
+                      SELECT 1 FROM pg_catalog.pg_policies
+                       WHERE schemaname='public'
+                         AND tablename='jas_si_tenants'
+                         AND policyname='jas_si_tenants_customer_identity_owner_read_active'
+                         AND cmd='SELECT'
+                         AND roles @> ARRAY['jas_si_customer_identity_owner']::name[]
+                         AND pg_catalog.pg_get_expr(
+                           (SELECT polqual FROM pg_catalog.pg_policy
+                             WHERE polrelid='public.jas_si_tenants'::regclass
+                               AND polname='jas_si_tenants_customer_identity_owner_read_active'),
+                           'public.jas_si_tenants'::regclass
+                         ) = '((status)::text = ''active''::text)'
+                    )
                     OR NOT pg_catalog.has_column_privilege(
                       'jas_si_customer_identity_owner','public.jas_si_tenants',
                       'tenant_id','SELECT')
@@ -345,18 +367,29 @@ jobs:
                     OR NOT pg_catalog.has_column_privilege(
                       'jas_si_customer_identity_owner','public.jas_si_tenants',
                       'provisioning_lock_version','UPDATE')
+                    OR pg_catalog.has_table_privilege(
+                      'jas_si_customer_identity_owner','public.jas_si_tenants','SELECT')
                     OR pg_catalog.has_column_privilege(
                       'jas_si_customer_identity_owner','public.jas_si_tenants',
                       'status','UPDATE')
               """)
               if cur.fetchone()[0]:
-                  raise SystemExit("Customer tenant row-lock ACL/policy drift was not repaired narrowly")
+                  raise SystemExit("Customer identity active-tenant RLS policy or narrow ACL was not repaired")
+              cur.execute("""
+                  INSERT INTO public.jas_si_tenants (tenant_id,tenant_name,status)
+                  VALUES (
+                    'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+                    'customer-identity-rls-policy-fixture',
+                    'active'
+                  )
+                  ON CONFLICT (tenant_id) DO UPDATE SET status='active'
+              """)
               cur.execute("SET ROLE jas_si_customer_identity_owner")
-              cur.execute("SELECT tenant_id FROM public.jas_si_tenants WHERE false FOR SHARE")
-              if cur.fetchall():
-                  raise SystemExit("Empty tenant row-lock probe unexpectedly returned rows")
+              cur.execute("SELECT tenant_id FROM public.jas_si_tenants WHERE status='active' FOR SHARE")
+              if not cur.fetchall():
+                  raise SystemExit("Customer identity owner cannot read active tenants under RLS")
               cur.execute("RESET ROLE")
-              print("Verified customer identity tenant row-lock policy and narrow ACL after drift replay")
+              print("Verified active-tenant SELECT policy, row-lock policy, and narrow ACL after drift replay")
               cur.execute("""
                   SELECT
                     pg_catalog.has_any_column_privilege('jas_si_runtime',
