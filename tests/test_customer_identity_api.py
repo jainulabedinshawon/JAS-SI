@@ -377,9 +377,10 @@ class TestCustomerIdentityApi(unittest.TestCase):
             customer_list_keys=lambda session_token: [],
         )
         with patch.object(api, "settings", replace(api.settings, environment="preview")):
-            with patch.object(api, "_get_api_rate_limiter", return_value=None):
-                with patch.object(api, "_get_customer_api_key_registry", return_value=registry):
-                    response = self.client.get("/v1/customer/api-keys")
+            with patch.dict("os.environ", {"VERCEL_ENV": "preview"}):
+                with patch.object(api, "_get_api_rate_limiter", return_value=None):
+                    with patch.object(api, "_get_customer_api_key_registry", return_value=registry):
+                        response = self.client.get("/v1/customer/api-keys")
         self.assertEqual(response.status_code, 200)
         probe.assert_called_once_with()
 
