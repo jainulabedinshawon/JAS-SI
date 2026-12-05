@@ -34,8 +34,8 @@ BEGIN
        OR p_secret_digest IS NULL OR pg_catalog.octet_length(p_secret_digest)<>32
        OR p_pepper_version IS DISTINCT FROM 1 OR p_scopes IS NULL
        OR pg_catalog.array_position(p_scopes,NULL) IS NOT NULL
-       OR pg_catalog.cardinality(p_scopes) NOT BETWEEN 1 AND 4
-       OR NOT (p_scopes <@ ARRAY['authorization:check','outcomes:submit','github:evidence:verify','usage:read']::text[]) 
+       OR pg_catalog.cardinality(p_scopes) NOT BETWEEN 1 AND 6
+       OR NOT (p_scopes <@ ARRAY['authorization:check','outcomes:submit','github:evidence:verify','usage:read','agent:tasks:read','agent:tasks:write']::text[]) 
        OR p_run_id IS NULL OR p_run_id !~ '^[A-Za-z0-9._:-]{1,128}$' THEN
         RAISE EXCEPTION 'Invalid customer API-key request' USING ERRCODE='22023';
     END IF;
