@@ -739,6 +739,12 @@ class PostgresApiKeyRegistry:
             "getaddrinfo failed",
         )):
             return "dns"
+        if (
+            "password authentication failed" in message
+            or "authentication failed" in message
+            or "no password supplied" in message
+        ):
+            return "authentication"
         if any(value in message for value in ("ssl", "tls", "certificate", "cert verify")):
             return "tls"
         if "timeout" in message or "timed out" in message:
@@ -785,7 +791,7 @@ class PostgresApiKeyRegistry:
             except psycopg.OperationalError as exc:
                 elapsed_ms = round((time.monotonic() - started) * 1000)
                 category = self._preview_connection_error_category(exc)
-                if attempt == 1:
+                if attempt == 1 and category != "authentication":
                     continue
                 logger.warning(
                     "customer_api_key_preview_connection_probe stage=connect status=failed "
