@@ -251,17 +251,6 @@ def get_security_event_store(request: Request) -> SecurityEventStore:
 _rate_limit_buckets: Dict[str, Deque[float]] = defaultdict(deque)
 _rate_limit_lock = threading.Lock()
 
-def _customer_runtime_dsn(dsn: str) -> str:
-    """Ensure customer DB connections activate the least-privilege runtime role."""
-    from psycopg.conninfo import conninfo_to_dict, make_conninfo
-
-    options = conninfo_to_dict(dsn).get("options", "").strip()
-    required_role_option = "-c role=jas_si_customer_runtime"
-    if required_role_option not in options:
-        options = f"{options} {required_role_option}".strip()
-    return make_conninfo(dsn, options=options)
-
-
 # Customer email rate limits are stored in PostgreSQL so limits are shared
 # across serverless instances. Raw client IP addresses are never persisted.
 _CUSTOMER_EMAIL_LIMIT = 5
@@ -279,7 +268,7 @@ def _get_customer_rate_limiter(request: Request) -> PostgresCustomerRateLimiter:
         )
     try:
         limiter = PostgresCustomerRateLimiter(
-            _customer_runtime_dsn(settings.customer_database_url),
+            settings.customer_database_url,
             settings.customer_token_pepper,
         )
         if not limiter.verify_schema():
@@ -1087,7 +1076,7 @@ def _get_customer_identity_store(request: Request) -> PostgresCustomerIdentitySt
         )
     try:
         store = PostgresCustomerIdentityStore(
-            _customer_runtime_dsn(settings.customer_database_url),
+            settings.customer_database_url,
             settings.customer_token_pepper,
         )
         if not store.verify_schema():
