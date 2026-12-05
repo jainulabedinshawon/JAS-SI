@@ -156,6 +156,18 @@ class PostgresAgentTaskStore:
                          ),
                          NOT pg_catalog.has_table_privilege(
                            session_user,'public.jas_si_agent_one_time_gate','DELETE'
+                         ),
+                         NOT pg_catalog.has_table_privilege(
+                           session_user,'public.jas_si_agent_one_time_gate','TRUNCATE'
+                         ),
+                         NOT pg_catalog.has_any_column_privilege(
+                           session_user,'public.jas_si_agent_one_time_gate','SELECT'
+                         ),
+                         NOT pg_catalog.has_any_column_privilege(
+                           session_user,'public.jas_si_agent_one_time_gate','INSERT'
+                         ),
+                         NOT pg_catalog.has_any_column_privilege(
+                           session_user,'public.jas_si_agent_one_time_gate','UPDATE'
                          )
                     """
                 )
