@@ -153,6 +153,7 @@ jobs:
               "20261213_agent_task_db_principal_binding.sql",
               "20261214_agent_login_set_role_boundary.sql",
               "20261217_agent_task_one_time_gate.sql",
+              "20261218_agent_task_one_time_gate_generations.sql",
               # Keep this policy cleanup last: it is a final-state assertion after all
               # historical-order migrations have had a chance to alter API-key policy.
               "20261204a_api_key_provisioner_select_policy_cleanup.sql",
