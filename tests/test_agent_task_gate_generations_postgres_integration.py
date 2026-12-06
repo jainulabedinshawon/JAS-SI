@@ -118,14 +118,17 @@ class AgentGateGenerationPostgresTests(unittest.TestCase):
             self.assertEqual(immutable.exception.sqlstate, "55000")
             cur.execute("ROLLBACK TO SAVEPOINT gate_closed_update")
 
-            # DELETE is blocked by the same history guard, even for the owner.
+            # Run as the migration/session owner so the DELETE reaches the
+            # ENABLE ALWAYS history trigger instead of failing at the ACL layer.
             cur.execute("SAVEPOINT gate_closed_delete")
+            cur.execute("RESET ROLE")
             with self.assertRaises(psycopg.Error) as deleted:
                 cur.execute(
                     "DELETE FROM public.jas_si_agent_one_time_gate WHERE gate_id=1"
                 )
             self.assertEqual(deleted.exception.sqlstate, "55000")
             cur.execute("ROLLBACK TO SAVEPOINT gate_closed_delete")
+            cur.execute("SET ROLE jas_si_agent_task_owner")
 
             # TRUNCATE must also be blocked by the ENABLE ALWAYS statement trigger.
             cur.execute("SAVEPOINT gate_truncate")
