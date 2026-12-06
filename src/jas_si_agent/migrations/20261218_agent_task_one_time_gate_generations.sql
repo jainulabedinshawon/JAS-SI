@@ -45,7 +45,7 @@ ALTER TABLE public.jas_si_agent_one_time_gate
     pg_catalog.nextval('public.jas_si_agent_one_time_gate_gate_id_seq'::regclass);
 GRANT USAGE, SELECT ON SEQUENCE public.jas_si_agent_one_time_gate_gate_id_seq
     TO jas_si_agent_task_owner;
-RESET ROLE;
+SET LOCAL ROLE jas_si_agent_task_owner;
 
 -- Exactly one open OR consumed generation may exist at a time. A consumed gate
 -- must be explicitly closed before another generation can be opened.
@@ -55,7 +55,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS jas_si_agent_one_time_gate_one_active_generati
 
 -- Protect all historical rows. The only permitted changes are the atomic
 -- open -> consumed/closed and consumed -> closed lifecycle transitions.
-SET LOCAL ROLE jas_si_agent_task_owner;
 CREATE OR REPLACE FUNCTION public.jas_si_agent_one_time_gate_guard_history()
 RETURNS trigger
 LANGUAGE plpgsql
