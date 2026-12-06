@@ -710,6 +710,39 @@ async def security_and_rate_limit_middleware(
     """Add a server-generated request ID, security headers, and rate limits."""
     request.state.request_id = uuid.uuid4().hex
 
+    # CORS preflight is not an API operation: answer the exact approved
+    # Hoppscotch origin before shared API rate limiting or authentication.
+    # The subsequent POST still passes through all normal security controls.
+    if (
+        request.method == "OPTIONS"
+        and request.url.path == "/v1/agent/tasks"
+        and request.headers.get("origin") == "https://hoppscotch.io"
+        and request.headers.get("access-control-request-method", "").upper() == "POST"
+    ):
+        requested_headers = {
+            item.strip().lower()
+            for item in request.headers.get("access-control-request-headers", "").split(",")
+            if item.strip()
+        }
+        allowed_headers = {"x-api-key", "content-type", "idempotency-key"}
+        if requested_headers.issubset(allowed_headers):
+            response = Response(status_code=204)
+            response.headers["Access-Control-Allow-Origin"] = "https://hoppscotch.io"
+            response.headers["Access-Control-Allow-Methods"] = "POST, OPTIONS"
+            response.headers["Access-Control-Allow-Headers"] = (
+                "X-API-Key, Content-Type, Idempotency-Key"
+            )
+            response.headers["Access-Control-Max-Age"] = "600"
+            response.headers["Vary"] = "Origin"
+            response.headers["X-Request-ID"] = request.state.request_id
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Referrer-Policy"] = "no-referrer"
+            response.headers["Permissions-Policy"] = (
+                "camera=(), microphone=(), geolocation=()"
+            )
+            return response
+
     # Apply a shared ingress limit to every versioned API route. Customer
     # email endpoints additionally retain their stricter, separate abuse limiter.
     if request.url.path.startswith("/v1/"):
