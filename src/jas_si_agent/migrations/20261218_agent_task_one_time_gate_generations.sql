@@ -147,6 +147,9 @@ GRANT SELECT, INSERT, UPDATE ON TABLE public.jas_si_agent_one_time_gate
 REVOKE DELETE ON TABLE public.jas_si_agent_one_time_gate
     FROM jas_si_agent_task_owner;
 
+-- Match the original migration's narrowly scoped temporary CREATE grant.
+-- It is revoked again after all SECURITY DEFINER routines are replaced.
+GRANT CREATE ON SCHEMA public TO jas_si_agent_task_owner;
 -- Opening is serialized, rejects a second active generation, and always
 -- allocates a new sequence-backed ID. No old generation is reused or rewritten.
 SET LOCAL ROLE jas_si_agent_task_owner;
