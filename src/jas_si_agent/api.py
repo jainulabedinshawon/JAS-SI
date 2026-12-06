@@ -39,7 +39,6 @@ from fastapi import (
     Security,
 )
 from fastapi.responses import HTMLResponse, JSONResponse
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import APIKeyHeader
 from jas_si_agent.github_capability_asgi_tls import ASGITLSClientCertificateMiddleware
 from jas_si_agent.github_capability_identity import CertificateWorkloadIdentityRegistry
@@ -113,18 +112,6 @@ app = FastAPI(
 
 # Capability deployments trust workload identity only from the ASGI TLS extension.
 app.add_middleware(ASGITLSClientCertificateMiddleware)
-
-# Permit the Hoppscotch web client to call the API without opening CORS broadly.
-# Authentication remains mandatory via X-API-Key; only the exact hosted origin
-# and the minimal task-submission headers/methods are allowed.
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["https://hoppscotch.io"],
-    allow_methods=["POST", "OPTIONS"],
-    allow_headers=["X-API-Key", "Content-Type", "Idempotency-Key"],
-    allow_credentials=False,
-    max_age=600,
-)
 
 if isinstance(
     settings.github_capability_workload_identities,
@@ -852,6 +839,17 @@ async def security_and_rate_limit_middleware(
             response.headers["X-RateLimit-Remaining"] = str(remaining)
     else:
         response = await call_next(request)
+
+    # Expose CORS only for the task-submission endpoint. The POST request
+    # still traverses shared rate limiting, authentication, authorization,
+    # quota checks, and the normal handler before this response header is added.
+    if (
+        request.method == "POST"
+        and request.url.path == "/v1/agent/tasks"
+        and request.headers.get("origin") == "https://hoppscotch.io"
+    ):
+        response.headers["Access-Control-Allow-Origin"] = "https://hoppscotch.io"
+        response.headers["Vary"] = "Origin"
 
     response.headers["X-Request-ID"] = request.state.request_id
     response.headers["X-Content-Type-Options"] = "nosniff"
