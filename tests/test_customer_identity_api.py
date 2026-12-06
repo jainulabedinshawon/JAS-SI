@@ -424,6 +424,9 @@ class TestCustomerIdentityApi(unittest.TestCase):
         self.assertIn("Manual TrxID checkout is not active", response.text)
         self.assertIn("create-key", response.text)
         self.assertIn("usage-events", response.text)
+        self.assertIn('id="key-scope" required', response.text)
+        self.assertIn('value="" selected disabled', response.text)
+        self.assertIn("Choose exactly one permission", response.text)
 
 
     def test_vercel_preserved_client_ip_takes_precedence_over_generic_forwarded_header(self):
