@@ -174,52 +174,122 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public.jas_si_agent_one_time_gate_guard_history() FROM PUBLIC;
 
--- Keep the established task-creation routine and its security contract, while
--- resolving the current active generation rather than the historical ID 1.
-DO $block$
+-- Recreate the two routines explicitly. This avoids textual rewriting of
+-- multiple predicates and binds every transition to the locked generation ID.
+SET LOCAL ROLE jas_si_agent_task_owner;
+CREATE OR REPLACE FUNCTION public.jas_si_agent_task_create_with_one_time_gate(
+    p_task_id uuid,
+    p_api_key_id uuid,
+    p_candidate_digest bytea,
+    p_idempotency_key text,
+    p_request_hash bytea,
+    p_task_type text,
+    p_input_payload jsonb,
+    p_max_attempts integer DEFAULT 3
+) RETURNS TABLE(
+    task_id uuid,status text,created boolean,task_type text,input_payload jsonb,
+    result_payload jsonb,error_code text,attempt_count integer,max_attempts integer,
+    created_at timestamptz,updated_at timestamptz,completed_at timestamptz
+)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $function$
 DECLARE
-    v_definition text;
-    v_old text := 'WHERE gate_id=1';
-    v_new text := 'WHERE state IN (''open'',''consumed'') ORDER BY gate_id DESC LIMIT 1';
-    v_signature regprocedure :=
-      'public.jas_si_agent_task_create_with_one_time_gate(uuid,uuid,bytea,text,bytea,text,jsonb,integer)'::regprocedure;
+    v_gate public.jas_si_agent_one_time_gate%ROWTYPE;
+    v_task record;
 BEGIN
-    v_definition := pg_catalog.pg_get_functiondef(v_signature);
-    IF pg_catalog.strpos(v_definition,v_old)>0 THEN
-        v_definition := pg_catalog.replace(v_definition,v_old,v_new);
-    ELSIF pg_catalog.strpos(v_definition,v_new)=0 THEN
-        RAISE EXCEPTION 'Unexpected gated task creation function definition';
+    SELECT * INTO v_gate
+      FROM public.jas_si_agent_one_time_gate
+     WHERE state IN ('open','consumed')
+     ORDER BY gate_id DESC
+     LIMIT 1
+     FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'One-time Staging task gate is not open'
+            USING ERRCODE='55000';
     END IF;
-    EXECUTE v_definition;
-END
-$block$;
+    IF (v_gate.state='open' AND v_gate.expires_at <= pg_catalog.clock_timestamp()) THEN
+        RAISE EXCEPTION 'One-time Staging task gate is expired'
+            USING ERRCODE='55000';
+    END IF;
 
--- Close only the currently active generation. A closed historical row is never
--- selected or modified by a later close request.
-DO $block$
+    IF p_api_key_id IS DISTINCT FROM v_gate.allowed_api_key_id
+       OR p_task_type IS DISTINCT FROM v_gate.allowed_task_type
+       OR p_input_payload IS NULL
+       OR pg_catalog.jsonb_typeof(p_input_payload) <> 'object'
+       OR p_input_payload->>'repository' IS DISTINCT FROM v_gate.allowed_repository
+       OR p_input_payload->>'commit_sha' IS DISTINCT FROM v_gate.allowed_commit_sha
+       OR p_input_payload->'paths' IS DISTINCT FROM pg_catalog.jsonb_build_array(v_gate.allowed_path)
+       OR (SELECT pg_catalog.count(*) FROM pg_catalog.jsonb_object_keys(p_input_payload)) <> 3 THEN
+        RAISE EXCEPTION 'Task input is outside the one-time Staging gate allowlist'
+            USING ERRCODE='42501';
+    END IF;
+
+    SELECT * INTO v_task
+      FROM public.jas_si_agent_task_create(
+        p_task_id,p_api_key_id,p_candidate_digest,p_idempotency_key,
+        p_request_hash,p_task_type,p_input_payload,p_max_attempts
+      );
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Gated task creation returned no durable record';
+    END IF;
+
+    IF v_gate.state='open' THEN
+        IF v_task.created IS NOT TRUE THEN
+            RAISE EXCEPTION 'One-time gate cannot be consumed by a pre-existing task'
+                USING ERRCODE='55000';
+        END IF;
+        UPDATE public.jas_si_agent_one_time_gate
+           SET state='consumed',consumed_task_id=v_task.task_id,
+               consumed_at=pg_catalog.clock_timestamp()
+         WHERE gate_id=v_gate.gate_id AND state='open';
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'One-time Staging task gate lost its open state'
+                USING ERRCODE='40001';
+        END IF;
+    ELSIF v_task.created IS TRUE OR v_task.task_id IS DISTINCT FROM v_gate.consumed_task_id THEN
+        RAISE EXCEPTION 'One-time gate permits only idempotent replay of its consumed task'
+            USING ERRCODE='55000';
+    END IF;
+
+    RETURN QUERY SELECT v_task.task_id,v_task.status::text,v_task.created,
+        v_task.task_type::text,v_task.input_payload,v_task.result_payload,
+        v_task.error_code::text,v_task.attempt_count,v_task.max_attempts,
+        v_task.created_at,v_task.updated_at,v_task.completed_at;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.jas_si_agent_one_time_gate_close()
+RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $function$
 DECLARE
-    v_definition text;
-    v_old text := 'WHERE gate_id=1';
-    v_new text := 'WHERE state IN (''open'',''consumed'') ORDER BY gate_id DESC LIMIT 1';
-    v_signature regprocedure :=
-      'public.jas_si_agent_one_time_gate_close()'::regprocedure;
+    v_gate_id integer;
+    v_state text;
 BEGIN
-    v_definition := pg_catalog.pg_get_functiondef(v_signature);
-    IF pg_catalog.strpos(v_definition,v_old)>0 THEN
-        v_definition := pg_catalog.replace(v_definition,v_old,v_new);
-    ELSIF pg_catalog.strpos(v_definition,v_new)=0 THEN
-        RAISE EXCEPTION 'Unexpected one-time gate close function definition';
+    SELECT gate_id,state INTO v_gate_id,v_state
+      FROM public.jas_si_agent_one_time_gate
+     ORDER BY gate_id DESC
+     LIMIT 1
+     FOR UPDATE;
+    IF NOT FOUND THEN
+        RETURN false;
     END IF;
-    EXECUTE v_definition;
-END
-$block$;
-
-REVOKE ALL ON FUNCTION public.jas_si_agent_one_time_gate_open(uuid,text,text,integer) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.jas_si_agent_one_time_gate_close() FROM PUBLIC;
+    IF v_state='closed' THEN
+        RETURN true;
+    END IF;
+    UPDATE public.jas_si_agent_one_time_gate
+       SET state='closed',closed_at=pg_catalog.clock_timestamp()
+     WHERE gate_id=v_gate_id AND state IN ('open','consumed');
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'One-time gate generation changed during close'
+            USING ERRCODE='40001';
+    END IF;
+    RETURN true;
+END;
+$function$;
 REVOKE ALL ON FUNCTION public.jas_si_agent_task_create_with_one_time_gate(
     uuid,uuid,bytea,text,bytea,text,jsonb,integer
 ) FROM PUBLIC;
-REVOKE CREATE ON SCHEMA public FROM jas_si_agent_task_owner;
+REVOKE ALL ON FUNCTION public.jas_si_agent_one_time_gate_close() FROM PUBLIC;
+REVOKE DELETE ON TABLE public.jas_si_agent_one_time_gate FROM jas_si_agent_task_owner;
 RESET ROLE;
 
 DO $block$
