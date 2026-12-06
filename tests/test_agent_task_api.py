@@ -338,7 +338,7 @@ class TestAgentTaskAPI(TestCase):
         response = self.client.get(
             "/v1/agent/tasks/00000000-0000-0000-0000-000000000080"
         )
-        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response.status_code, 200)
         task = response.json()["task"]
         self.assertTrue(task["review_required"])
         self.assertEqual(task["verification_status"], "INCONCLUSIVE")
@@ -667,7 +667,7 @@ class TestHoppscotchCors(TestCase):
                 "Access-Control-Request-Headers": "x-api-key,content-type,idempotency-key",
             },
         )
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 204)
         self.assertEqual(
             response.headers.get("access-control-allow-origin"),
             "https://hoppscotch.io",
