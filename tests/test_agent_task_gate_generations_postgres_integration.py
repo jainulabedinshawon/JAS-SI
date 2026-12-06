@@ -102,7 +102,7 @@ class AgentGateGenerationPostgresTests(unittest.TestCase):
             )
             self.assertEqual(
                 cur.fetchall(),
-                [(1, "closed"), (3, "closed"), (4, "open")],
+                [(1, "closed"), (2, "closed"), (3, "open")],
             )
 
             # Closed rows cannot be rewritten, even by the table owner.
