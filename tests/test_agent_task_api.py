@@ -654,3 +654,41 @@ class TestAgentTaskAPI(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["task"]["status"], "closed_unverified")
+
+
+class TestHoppscotchCors(TestCase):
+    def test_hoppscotch_preflight_allows_only_scoped_api_headers(self):
+        client = TestClient(api.app)
+        response = client.options(
+            "/v1/agent/tasks",
+            headers={
+                "Origin": "https://hoppscotch.io",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "x-api-key,content-type,idempotency-key",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.headers.get("access-control-allow-origin"),
+            "https://hoppscotch.io",
+        )
+        self.assertIn("POST", response.headers.get("access-control-allow-methods", ""))
+        allowed_headers = response.headers.get("access-control-allow-headers", "").lower()
+        self.assertIn("x-api-key", allowed_headers)
+        self.assertIn("content-type", allowed_headers)
+        self.assertIn("idempotency-key", allowed_headers)
+
+    def test_unapproved_browser_origin_receives_no_cors_permission(self):
+        client = TestClient(api.app)
+        response = client.options(
+            "/v1/agent/tasks",
+            headers={
+                "Origin": "https://example.invalid",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "x-api-key",
+            },
+        )
+        self.assertNotEqual(
+            response.headers.get("access-control-allow-origin"),
+            "https://example.invalid",
+        )
