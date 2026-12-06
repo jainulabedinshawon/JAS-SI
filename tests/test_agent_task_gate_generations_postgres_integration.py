@@ -65,6 +65,7 @@ class AgentGateGenerationPostgresTests(unittest.TestCase):
             self.conn.rollback()
 
         with self.conn.cursor() as cur:
+            cur.execute("SET ROLE jas_si_agent_task_owner")
             # Re-seed after rollback and exercise the full open/close/new-open path.
             cur.execute(
                 """
