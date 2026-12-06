@@ -1,5 +1,7 @@
 # Changelog
 
+This file tracks the **JAS-SI PHP SDK** workstream only. It is not the release history for the Python JAS-SI Core package. See [Release Management](docs/RELEASE-MANAGEMENT.md) and the [JAS-SI Core v0.1.0 GitHub release](https://github.com/jainulabedinshawon/JAS-SI/releases/tag/v0.1.0) for Core release information.
+
 All notable changes to the JAS-SI PHP SDK will be documented here.
 
 ## [Unreleased]
