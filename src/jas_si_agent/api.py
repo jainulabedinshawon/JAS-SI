@@ -599,7 +599,7 @@ class AgentTaskResponse(BaseModel):
 class AgentTaskSubmissionResponse(BaseModel):
     task: AgentTaskResponse
     created: bool
-    execution_status: Literal["queued_for_worker"]
+    execution_status: Literal["persisted_pending_worker"]
     note: str
 
 
