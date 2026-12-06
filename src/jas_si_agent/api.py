@@ -39,6 +39,7 @@ from fastapi import (
     Security,
 )
 from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import APIKeyHeader
 from jas_si_agent.github_capability_asgi_tls import ASGITLSClientCertificateMiddleware
 from jas_si_agent.github_capability_identity import CertificateWorkloadIdentityRegistry
@@ -112,6 +113,18 @@ app = FastAPI(
 
 # Capability deployments trust workload identity only from the ASGI TLS extension.
 app.add_middleware(ASGITLSClientCertificateMiddleware)
+
+# Permit the Hoppscotch web client to call the API without opening CORS broadly.
+# Authentication remains mandatory via X-API-Key; only the exact hosted origin
+# and the minimal task-submission headers/methods are allowed.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["https://hoppscotch.io"],
+    allow_methods=["POST", "OPTIONS"],
+    allow_headers=["X-API-Key", "Content-Type", "Idempotency-Key"],
+    allow_credentials=False,
+    max_age=600,
+)
 
 if isinstance(
     settings.github_capability_workload_identities,
