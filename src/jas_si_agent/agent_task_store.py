@@ -58,13 +58,14 @@ class AgentTaskSubmission:
 class PostgresAgentTaskStore:
     """Use API-key-derived tenant identity inside database-owned routines."""
 
-    def __init__(self, dsn: str) -> None:
+    def __init__(self, dsn: str, *, one_time_gate: bool = False) -> None:
         if not isinstance(dsn, str) or not dsn.strip():
             raise ValueError("PostgreSQL DSN is required")
         self._dsn = dsn.strip()
+        self._one_time_gate = one_time_gate is True
 
     def verify_schema(self) -> bool:
-        """Fail closed unless the runtime can call the tenant-scoped task routines."""
+        """Fail closed unless the runtime can call the configured task routines."""
         import psycopg
 
         with psycopg.connect(self._dsn) as connection, connection.cursor() as cursor:
@@ -75,11 +76,11 @@ class PostgresAgentTaskStore:
                      pg_catalog.to_regprocedure('public.jas_si_agent_task_create(uuid,uuid,bytea,text,bytea,text,jsonb,integer)') IS NOT NULL,
                      pg_catalog.to_regprocedure('public.jas_si_agent_task_get(uuid,bytea,uuid)') IS NOT NULL,
                      pg_catalog.to_regprocedure('public.jas_si_agent_task_cancel(uuid,bytea,uuid)') IS NOT NULL,
-                     pg_catalog.has_function_privilege(
+                     (%s OR pg_catalog.has_function_privilege(
                        session_user,
                        'public.jas_si_agent_task_create(uuid,uuid,bytea,text,bytea,text,jsonb,integer)',
                        'EXECUTE'
-                     ),
+                     )),
                      pg_catalog.has_function_privilege(
                        session_user,
                        'public.jas_si_agent_task_get(uuid,bytea,uuid)',
@@ -114,9 +115,67 @@ class PostgresAgentTaskStore:
                      NOT pg_catalog.has_any_column_privilege(
                        session_user,'public.jas_si_agent_tasks','UPDATE'
                      )
-                """
+                 """,
+                (self._one_time_gate,),
             )
             row = cursor.fetchone()
+            if self._one_time_gate:
+                cursor.execute(
+                    """SELECT
+                         pg_catalog.to_regprocedure(
+                           'public.jas_si_agent_task_create_with_one_time_gate(uuid,uuid,bytea,text,bytea,text,jsonb,integer)'
+                         ) IS NOT NULL,
+                         pg_catalog.has_function_privilege(
+                           session_user,
+                           'public.jas_si_agent_task_create_with_one_time_gate(uuid,uuid,bytea,text,bytea,text,jsonb,integer)',
+                           'EXECUTE'
+                         ),
+                         NOT pg_catalog.has_function_privilege(
+                           session_user,
+                           'public.jas_si_agent_task_create(uuid,uuid,bytea,text,bytea,text,jsonb,integer)',
+                           'EXECUTE'
+                         ),
+                          NOT pg_catalog.has_function_privilege(
+                           session_user,
+                           'public.jas_si_agent_one_time_gate_open(uuid,text,text,integer)',
+                           'EXECUTE'
+                         ),
+                         NOT pg_catalog.has_function_privilege(
+                           session_user,
+                           'public.jas_si_agent_one_time_gate_close()',
+                           'EXECUTE'
+                         ),
+                         NOT pg_catalog.has_table_privilege(
+                           session_user,'public.jas_si_agent_one_time_gate','SELECT'
+                         ),
+                         NOT pg_catalog.has_table_privilege(
+                           session_user,'public.jas_si_agent_one_time_gate','INSERT'
+                         ),
+                         NOT pg_catalog.has_table_privilege(
+                           session_user,'public.jas_si_agent_one_time_gate','UPDATE'
+                         ),
+                         NOT pg_catalog.has_table_privilege(
+                           session_user,'public.jas_si_agent_one_time_gate','DELETE'
+                         ),
+                         NOT pg_catalog.has_table_privilege(
+                           session_user,'public.jas_si_agent_one_time_gate','TRUNCATE'
+                         ),
+                         NOT pg_catalog.has_any_column_privilege(
+                           session_user,'public.jas_si_agent_one_time_gate','SELECT'
+                         ),
+                         NOT pg_catalog.has_any_column_privilege(
+                           session_user,'public.jas_si_agent_one_time_gate','INSERT'
+                         ),
+                         NOT pg_catalog.has_any_column_privilege(
+                           session_user,'public.jas_si_agent_one_time_gate','UPDATE'
+                         )
+                    """
+                )
+                gate_row = cursor.fetchone()
+                return bool(
+                    row and all(value is True for value in row)
+                    and gate_row and all(value is True for value in gate_row)
+                )
         return bool(row and all(value is True for value in row))
 
     @staticmethod
@@ -197,12 +256,16 @@ class PostgresAgentTaskStore:
             from psycopg.types.json import Jsonb
 
             with psycopg.connect(self._dsn) as connection, connection.cursor() as cursor:
+                create_routine = (
+                    "jas_si_agent_task_create_with_one_time_gate"
+                    if self._one_time_gate else "jas_si_agent_task_create"
+                )
                 cursor.execute(
-                    """SELECT task_id,status,created,task_type,input_payload,
-                              result_payload,error_code,attempt_count,max_attempts,
-                              created_at,updated_at,completed_at
-                       FROM public.jas_si_agent_task_create(
-                         %s,%s,%s,%s,%s,%s,%s,%s)""",
+                    f"""SELECT task_id,status,created,task_type,input_payload,
+                               result_payload,error_code,attempt_count,max_attempts,
+                               created_at,updated_at,completed_at
+                        FROM public.{create_routine}(
+                          %s,%s,%s,%s,%s,%s,%s,%s)""",
                     (task_id, api_key_id, candidate_digest, idempotency_key,
                      request_hash, task_type.strip(), Jsonb(payload), max_attempts),
                 )

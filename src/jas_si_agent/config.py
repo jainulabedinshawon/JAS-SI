@@ -160,6 +160,7 @@ class Settings:
     service_name: str = "JAS-SI API"
     environment: str = "development"
     api_enabled: bool = False
+    agent_task_one_time_gate_enabled: bool = False
     api_key: Optional[str] = None
     api_key_pepper: Optional[bytes] = field(default=None, repr=False)
     rate_limit_requests: int = 60
@@ -255,6 +256,10 @@ class Settings:
             environment=environment,
             api_enabled=_read_bool(
                 "JAS_SI_API_ENABLED",
+                False,
+            ),
+            agent_task_one_time_gate_enabled=_read_bool(
+                "JAS_SI_AGENT_TASK_ONE_TIME_GATE_ENABLED",
                 False,
             ),
             api_key=api_key,

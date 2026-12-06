@@ -167,6 +167,7 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
                 "20261121_security_audit_writer_boundary.sql",
                 "20261122_customer_rate_limit_owner_boundary.sql",
                 "20261130b_customer_identity_tenant_lock_acl_reassert.sql",
+                "20261204b_customer_identity_tenant_active_read_policy.sql",
             ):
                 migration_path = ROOT / "src" / "jas_si_agent" / "migrations" / name
                 try:
@@ -292,6 +293,41 @@ class TestPostgresCustomerIdentity(unittest.TestCase):
         self.assertIsNotNone(link)
         self.assertEqual(link.purpose, "verify_email")
         self.store.verify_email(link.token)
+
+    def test_active_tenant_read_policy_is_narrow_and_supports_pending_verification(self):
+        with psycopg.connect(self.admin_dsn) as conn, conn.cursor() as cur:
+            cur.execute("""
+                SELECT
+                    EXISTS (
+                        SELECT 1 FROM pg_catalog.pg_policies
+                         WHERE schemaname='public'
+                           AND tablename='jas_si_tenants'
+                           AND policyname='jas_si_tenants_customer_identity_owner_read_active'
+                           AND cmd='SELECT'
+                           AND roles @> ARRAY['jas_si_customer_identity_owner']::name[]
+                    ),
+                    pg_catalog.has_table_privilege(
+                        'jas_si_customer_identity_owner','public.jas_si_tenants','SELECT'
+                    ),
+                    pg_catalog.has_column_privilege(
+                        'jas_si_customer_identity_owner','public.jas_si_tenants','tenant_id','SELECT'
+                    ),
+                    pg_catalog.has_column_privilege(
+                        'jas_si_customer_identity_owner','public.jas_si_tenants','status','SELECT'
+                    )
+            """)
+            policy_exists, table_select, tenant_id_select, status_select = cur.fetchone()
+        self.assertTrue(policy_exists)
+        self.assertFalse(table_select)
+        self.assertTrue(tenant_id_select)
+        self.assertTrue(status_select)
+
+        self.store.register(self.email, self.organization)
+        link = self.store.issue_verification_link(self.email)
+        self.assertIsNotNone(link)
+        self.assertEqual(link.purpose, "verify_email")
+        account = self.store.verify_email(link.token)
+        self.assertEqual(account.status, "active")
 
     def test_shared_rate_limit_is_atomic_and_shared_across_instances(self):
         pepper = b"customer-rate-limit-test-pepper-32-bytes-minimum"

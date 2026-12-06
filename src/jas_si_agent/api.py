@@ -208,6 +208,28 @@ def initialize_security_event_store() -> None:
             "Shared API rate-limit readiness check failed; startup denied"
         ) from exc
 
+    # Task submission remains closed unless the explicit one-time gate is
+    # enabled in a Preview deployment and its database-owned boundary verifies.
+    app.state.agent_task_submission_enabled = False
+    if settings.agent_task_one_time_gate_enabled:
+        if settings.environment != "preview":
+            raise RuntimeError(
+                "One-time agent task gate may only be enabled in Preview"
+            )
+        try:
+            gated_task_store = PostgresAgentTaskStore(
+                settings.database_url,
+                one_time_gate=True,
+            )
+            if gated_task_store.verify_schema() is not True:
+                raise RuntimeError("One-time agent task gate database boundary is not ready")
+        except Exception as exc:
+            raise RuntimeError(
+                "One-time agent task gate readiness check failed; startup denied"
+            ) from exc
+        app.state.agent_task_store = gated_task_store
+        app.state.agent_task_submission_enabled = True
+
     app.state.security_event_store = store
     app.state.usage_meter = usage_meter
     app.state.api_rate_limiter = api_rate_limiter
@@ -254,7 +276,8 @@ def _get_customer_rate_limiter(request: Request) -> PostgresCustomerRateLimiter:
             raise RuntimeError("Customer rate-limit schema is not installed")
         request.app.state.customer_rate_limiter = limiter
         return limiter
-    except Exception:
+    except Exception as exc:
+        _log_customer_rate_limit_failure(request, "initialization", exc)
         raise HTTPException(
             status_code=503,
             detail="Customer abuse protection is temporarily unavailable",
@@ -343,14 +366,21 @@ def _customer_client_ip(request: Request) -> str:
 def _enforce_customer_email_rate_limit(request: Request) -> None:
     limiter = _get_customer_rate_limiter(request)
     try:
+        client_ip = _customer_client_ip(request)
+    except HTTPException as exc:
+        _log_customer_rate_limit_failure(request, "client_ip", exc)
+        raise
+
+    try:
         allowed, retry_after = limiter.check(
-            _customer_client_ip(request),
+            client_ip,
             limit=_CUSTOMER_EMAIL_LIMIT,
             window_seconds=_CUSTOMER_EMAIL_WINDOW_SECONDS,
         )
-    except Exception:
+    except Exception as exc:
         # Fail closed: an unavailable shared limiter must not silently
         # downgrade public email endpoints to process-local protection.
+        _log_customer_rate_limit_failure(request, "decision", exc)
         raise HTTPException(
             status_code=503,
             detail="Customer abuse protection is temporarily unavailable",
@@ -371,6 +401,40 @@ if not logger.handlers:
     _handler = logging.StreamHandler()
     _handler.setFormatter(logging.Formatter("%(message)s"))
     logger.addHandler(_handler)
+
+
+def _log_customer_rate_limit_failure(
+    request: Request,
+    phase: Literal["initialization", "client_ip", "decision"],
+    exc: Exception,
+) -> None:
+    """Emit phase-only diagnostics without request data or exception messages."""
+    payload = {
+        "event_type": "customer_rate_limit_failure",
+        "phase": phase,
+        "exception_type": type(exc).__name__,
+    }
+    # Expose only PostgreSQL's five-character SQLSTATE and exception class.
+    # Never log exception text, connection details, parameters, or request data.
+    cause = exc.__cause__ or exc.__context__
+    for _ in range(4):
+        if cause is None:
+            break
+        cause_type = type(cause).__name__
+        if cause_type:
+            payload["cause_type"] = cause_type
+        sqlstate = getattr(cause, "sqlstate", None)
+        if isinstance(sqlstate, str) and re.fullmatch(r"[0-9A-Z]{5}", sqlstate):
+            payload["database_sqlstate"] = sqlstate
+            break
+        cause = cause.__cause__ or cause.__context__
+    try:
+        logger.error(
+            json.dumps(payload, separators=(",", ":"), sort_keys=True)
+        )
+    except Exception:
+        # Diagnostics must never change the fail-closed request outcome.
+        pass
 
 
 def _log_security_event(
@@ -535,7 +599,7 @@ class AgentTaskResponse(BaseModel):
 class AgentTaskSubmissionResponse(BaseModel):
     task: AgentTaskResponse
     created: bool
-    execution_status: Literal["queued_for_worker"]
+    execution_status: Literal["persisted_pending_worker"]
     note: str
 
 
@@ -1156,7 +1220,21 @@ def _send_customer_link_safely(
 @app.get("/customer", response_class=HTMLResponse, include_in_schema=False)
 def customer_portal() -> HTMLResponse:
     """Serve the standalone JAS-SI customer sign-up and sign-in portal."""
-    return HTMLResponse(content=CUSTOMER_PORTAL_HTML)
+    portal_html = CUSTOMER_PORTAL_HTML
+    preview_task_scope = (
+        '<option value="agent:tasks:write">Submit Staging Agent task (one-time gate)</option>'
+    )
+    if settings.environment == "preview" and settings.agent_task_one_time_gate_enabled:
+        portal_html = portal_html.replace(
+            "<!-- JAS-SI_PREVIEW_AGENT_TASK_SCOPE -->",
+            preview_task_scope,
+        )
+    else:
+        portal_html = portal_html.replace(
+            "<!-- JAS-SI_PREVIEW_AGENT_TASK_SCOPE -->",
+            "",
+        )
+    return HTMLResponse(content=portal_html)
 
 
 @app.post("/v1/customer/register", status_code=202)
@@ -1588,7 +1666,10 @@ def _get_agent_task_store(request: Request) -> PostgresAgentTaskStore:
     if not settings.database_url:
         raise HTTPException(status_code=503, detail="Agent task storage is not configured")
     try:
-        store = PostgresAgentTaskStore(settings.database_url)
+        store = PostgresAgentTaskStore(
+            settings.database_url,
+            one_time_gate=settings.agent_task_one_time_gate_enabled is True,
+        )
         if store.verify_schema() is not True:
             raise RuntimeError("Agent task database routines are not ready")
         request.app.state.agent_task_store = store
@@ -1709,8 +1790,8 @@ def submit_agent_task(
     return {
         "task": _agent_task_response(submission.task),
         "created": submission.created,
-        "execution_status": "queued_for_worker",
-        "note": "A worker report is not a verified outcome; independent verification is required.",
+        "execution_status": "persisted_pending_worker",
+        "note": "Task is durably persisted; no Worker dispatch or execution is confirmed. Independent verification is required after execution.",
     }
 
 
