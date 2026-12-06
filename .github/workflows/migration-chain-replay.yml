@@ -1203,3 +1203,6 @@ jobs:
       - name: Verify GitHub webhook inbox identity and state machine
         run: |
           python tests/test_github_webhook_inbox_postgres_integration.py
+      - name: Verify append-only Agent gate generations
+        run: |
+          python tests/test_agent_task_gate_generations_postgres_integration.py
