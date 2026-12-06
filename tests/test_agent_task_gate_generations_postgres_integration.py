@@ -129,10 +129,12 @@ class AgentGateGenerationPostgresTests(unittest.TestCase):
 
             # TRUNCATE must also be blocked by the ENABLE ALWAYS statement trigger.
             cur.execute("SAVEPOINT gate_truncate")
+            cur.execute("RESET ROLE")
             with self.assertRaises(psycopg.Error) as truncate:
                 cur.execute("TRUNCATE public.jas_si_agent_one_time_gate")
             self.assertEqual(truncate.exception.sqlstate, "55000")
             cur.execute("ROLLBACK TO SAVEPOINT gate_truncate")
+            cur.execute("SET ROLE jas_si_agent_task_owner")
 
             cur.execute(
                 """
