@@ -654,3 +654,74 @@ class TestAgentTaskAPI(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["task"]["status"], "closed_unverified")
+
+
+class TestHoppscotchCors(TestCase):
+    def test_hoppscotch_preflight_allows_only_scoped_api_headers(self):
+        client = TestClient(api.app)
+        response = client.options(
+            "/v1/agent/tasks",
+            headers={
+                "Origin": "https://hoppscotch.io",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "x-api-key,content-type,idempotency-key",
+            },
+        )
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(
+            response.headers.get("access-control-allow-origin"),
+            "https://hoppscotch.io",
+        )
+        self.assertEqual(
+            response.headers.get("access-control-allow-methods"),
+            "POST, OPTIONS",
+        )
+        allowed_headers = response.headers.get("access-control-allow-headers", "").lower()
+        self.assertIn("x-api-key", allowed_headers)
+        self.assertIn("content-type", allowed_headers)
+        self.assertIn("idempotency-key", allowed_headers)
+
+    def test_hoppscotch_preflight_on_other_api_path_has_no_cors_permission(self):
+        client = TestClient(api.app)
+        response = client.options(
+            "/v1/authorize",
+            headers={
+                "Origin": "https://hoppscotch.io",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "x-api-key,content-type",
+            },
+        )
+        self.assertNotEqual(
+            response.headers.get("access-control-allow-origin"),
+            "https://hoppscotch.io",
+        )
+
+    def test_task_post_response_has_scoped_cors_even_when_rate_limiter_fails_closed(self):
+        client = TestClient(api.app)
+        response = client.post(
+            "/v1/agent/tasks",
+            headers={"Origin": "https://hoppscotch.io"},
+            json={"task_type": "research", "input_payload": {"question": "test"}},
+        )
+        # The isolated test environment has no shared rate-limit backend.
+        # Production middleware must fail closed with 503, not bypass the gate.
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            response.headers.get("access-control-allow-origin"),
+            "https://hoppscotch.io",
+        )
+
+    def test_unapproved_browser_origin_receives_no_cors_permission(self):
+        client = TestClient(api.app)
+        response = client.options(
+            "/v1/agent/tasks",
+            headers={
+                "Origin": "https://example.invalid",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "x-api-key",
+            },
+        )
+        self.assertNotEqual(
+            response.headers.get("access-control-allow-origin"),
+            "https://example.invalid",
+        )
