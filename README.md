@@ -760,6 +760,10 @@ Until the required evaluation stages and freeze conditions are satisfied, JAS-SI
 
 ## 🔗 Project References
 
+- **Release management:** [Core release policy and current release status](docs/RELEASE-MANAGEMENT.md)
+- **Security reporting:** [Security Policy](SECURITY.md)
+- **Third-party dependencies:** [Dependency inventory and notice status](THIRD_PARTY_NOTICES.md)
+
 - **Repository:** [jainulabedinshawon/JAS-SI](https://github.com/jainulabedinshawon/JAS-SI)
 - **Master protocol:** [JAS-SI Master Research & Engineering Workflow v2.2](https://github.com/jainulabedinshawon/JAS-SI/blob/main/docs/master-protocol/JAS-SI-MASTER-RESEARCH-ENGINEERING-WORKFLOW-v2.2.md)
 - **Related research:** [JAS-JESI repository](https://github.com/jainulabedinshawon/JAS-JESI)
