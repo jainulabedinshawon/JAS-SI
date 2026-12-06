@@ -10,6 +10,7 @@ on:
       - ".github/workflows/migration-chain-replay.yml"
       - "tests/test_customer_identity_postgres_integration.py"
       - "tests/test_neon_managed_grantor_role_boundary.py"
+      - "tests/test_agent_task_gate_generations_postgres_integration.py"
   pull_request:
     branches:
       - main
@@ -20,6 +21,7 @@ on:
       - ".github/workflows/migration-chain-replay.yml"
       - "tests/test_customer_identity_postgres_integration.py"
       - "tests/test_neon_managed_grantor_role_boundary.py"
+      - "tests/test_agent_task_gate_generations_postgres_integration.py"
 
 permissions:
   contents: read
@@ -153,6 +155,7 @@ jobs:
               "20261213_agent_task_db_principal_binding.sql",
               "20261214_agent_login_set_role_boundary.sql",
               "20261217_agent_task_one_time_gate.sql",
+              "20261218_agent_task_one_time_gate_generations.sql",
               # Keep this policy cleanup last: it is a final-state assertion after all
               # historical-order migrations have had a chance to alter API-key policy.
               "20261204a_api_key_provisioner_select_policy_cleanup.sql",
@@ -1202,3 +1205,6 @@ jobs:
       - name: Verify GitHub webhook inbox identity and state machine
         run: |
           python tests/test_github_webhook_inbox_postgres_integration.py
+      - name: Verify append-only Agent gate generations
+        run: |
+          python tests/test_agent_task_gate_generations_postgres_integration.py
