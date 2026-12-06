@@ -24,6 +24,7 @@ class AgentGateGenerationPostgresTests(unittest.TestCase):
         path = "docs/operations/staging-agent-batch-diagnostics.md"
 
         with self.conn.cursor() as cur:
+            cur.execute("SET ROLE jas_si_agent_task_owner")
             # Seed a historical closed generation to model an earlier Staging run.
             cur.execute(
                 """
