@@ -34,12 +34,23 @@ CREATE SEQUENCE IF NOT EXISTS public.jas_si_agent_one_time_gate_gate_id_seq
     AS integer START WITH 1 INCREMENT BY 1 NO CYCLE;
 ALTER SEQUENCE public.jas_si_agent_one_time_gate_gate_id_seq
     OWNED BY public.jas_si_agent_one_time_gate.gate_id;
-SELECT pg_catalog.setval(
-    'public.jas_si_agent_one_time_gate_gate_id_seq'::regclass,
-    COALESCE((SELECT pg_catalog.max(gate_id) + 1
-                FROM public.jas_si_agent_one_time_gate),1),
-    false
-);
+DO $sequence$
+DECLARE
+    v_last bigint;
+    v_called boolean;
+    v_next bigint;
+BEGIN
+    SELECT last_value,is_called INTO v_last,v_called
+      FROM public.jas_si_agent_one_time_gate_gate_id_seq;
+    SELECT GREATEST(v_last,COALESCE(pg_catalog.max(gate_id)::bigint+1,1))
+      INTO v_next FROM public.jas_si_agent_one_time_gate;
+    PERFORM pg_catalog.setval(
+        'public.jas_si_agent_one_time_gate_gate_id_seq'::regclass,
+        v_next,
+        CASE WHEN v_next>v_last THEN false ELSE v_called END
+    );
+END
+$sequence$;
 ALTER TABLE public.jas_si_agent_one_time_gate
     ALTER COLUMN gate_id SET DEFAULT
     pg_catalog.nextval('public.jas_si_agent_one_time_gate_gate_id_seq'::regclass);
@@ -290,6 +301,7 @@ REVOKE ALL ON FUNCTION public.jas_si_agent_task_create_with_one_time_gate(
 REVOKE ALL ON FUNCTION public.jas_si_agent_one_time_gate_close() FROM PUBLIC;
 REVOKE DELETE ON TABLE public.jas_si_agent_one_time_gate FROM jas_si_agent_task_owner;
 RESET ROLE;
+REVOKE CREATE ON SCHEMA public FROM jas_si_agent_task_owner;
 
 DO $block$
 BEGIN
