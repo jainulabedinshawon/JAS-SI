@@ -143,8 +143,8 @@ class AgentGateGenerationPostgresTests(unittest.TestCase):
                 """
                 SELECT count(*),bool_and(
                     (gate_id=1 AND state='closed' AND allowed_path=%s)
-                    OR (gate_id=3 AND state='closed' AND allowed_path=%s)
-                    OR (gate_id=4 AND state='open' AND allowed_path=%s)
+                    OR (gate_id=2 AND state='closed' AND allowed_path=%s)
+                    OR (gate_id=3 AND state='open' AND allowed_path=%s)
                 )
                   FROM public.jas_si_agent_one_time_gate
                 """,
