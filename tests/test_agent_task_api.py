@@ -696,14 +696,16 @@ class TestHoppscotchCors(TestCase):
             "https://hoppscotch.io",
         )
 
-    def test_task_post_response_has_cors_but_still_requires_authentication(self):
+    def test_task_post_response_has_scoped_cors_even_when_rate_limiter_fails_closed(self):
         client = TestClient(api.app)
         response = client.post(
             "/v1/agent/tasks",
             headers={"Origin": "https://hoppscotch.io"},
             json={"task_type": "research", "input_payload": {"question": "test"}},
         )
-        self.assertEqual(response.status_code, 401)
+        # The isolated test environment has no shared rate-limit backend.
+        # Production middleware must fail closed with 503, not bypass the gate.
+        self.assertEqual(response.status_code, 503)
         self.assertEqual(
             response.headers.get("access-control-allow-origin"),
             "https://hoppscotch.io",
