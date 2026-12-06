@@ -1790,8 +1790,8 @@ def submit_agent_task(
     return {
         "task": _agent_task_response(submission.task),
         "created": submission.created,
-        "execution_status": "queued_for_worker",
-        "note": "A worker report is not a verified outcome; independent verification is required.",
+        "execution_status": "persisted_pending_worker",
+        "note": "Task is durably persisted; no Worker dispatch or execution is confirmed. Independent verification is required after execution.",
     }
 
 
