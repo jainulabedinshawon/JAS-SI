@@ -40,6 +40,9 @@ class AgentGateGenerationPostgresTests(unittest.TestCase):
                 """,
                 (commit_sha, api_key_id, path),
             )
+            cur.execute("RESET ROLE")
+            cur.execute("SELECT pg_catalog.setval('public.jas_si_agent_one_time_gate_gate_id_seq',1,true)")
+            cur.execute("SET ROLE jas_si_agent_task_owner")
 
             cur.execute(
                 "SELECT public.jas_si_agent_one_time_gate_open(%s,%s,%s,5)",
@@ -78,6 +81,9 @@ class AgentGateGenerationPostgresTests(unittest.TestCase):
                 """,
                 (commit_sha, api_key_id, path),
             )
+            cur.execute("RESET ROLE")
+            cur.execute("SELECT pg_catalog.setval('public.jas_si_agent_one_time_gate_gate_id_seq',1,true)")
+            cur.execute("SET ROLE jas_si_agent_task_owner")
             cur.execute(
                 "SELECT public.jas_si_agent_one_time_gate_open(%s,%s,%s,5)",
                 (api_key_id, commit_sha, path),
