@@ -119,6 +119,8 @@ BEGIN
 END;
 $function$;
 REVOKE ALL ON FUNCTION public.jas_si_agent_one_time_gate_guard_history() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.jas_si_agent_one_time_gate_guard_history()
+    TO jas_si_agent_task_owner, neondb_owner;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA public FROM jas_si_agent_task_owner;
 
