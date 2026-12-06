@@ -24,12 +24,12 @@ END
 $block$;
 
 -- Replace the singleton CHECK with a monotonically increasing generation ID.
+GRANT CREATE ON SCHEMA public TO jas_si_agent_task_owner;
+SET LOCAL ROLE jas_si_agent_task_owner;
 ALTER TABLE public.jas_si_agent_one_time_gate
     DROP CONSTRAINT IF EXISTS jas_si_agent_one_time_gate_gate_id_check;
 ALTER TABLE public.jas_si_agent_one_time_gate
     ALTER COLUMN gate_id TYPE integer;
-
-SET LOCAL ROLE jas_si_agent_task_owner;
 CREATE SEQUENCE IF NOT EXISTS public.jas_si_agent_one_time_gate_gate_id_seq
     AS integer START WITH 1 INCREMENT BY 1 NO CYCLE;
 ALTER SEQUENCE public.jas_si_agent_one_time_gate_gate_id_seq
@@ -130,13 +130,6 @@ ALTER TABLE public.jas_si_agent_one_time_gate
     ENABLE ALWAYS TRIGGER jas_si_agent_one_time_gate_no_truncate;
 RESET ROLE;
 
-REVOKE ALL PRIVILEGES ON TABLE public.jas_si_agent_one_time_gate
-    FROM PUBLIC, jas_si_runtime, jas_si_provisioner;
-GRANT SELECT, INSERT, UPDATE ON TABLE public.jas_si_agent_one_time_gate
-    TO jas_si_agent_task_owner;
-REVOKE DELETE ON TABLE public.jas_si_agent_one_time_gate
-    FROM jas_si_agent_task_owner;
-
 -- Opening is serialized, rejects a second active generation, and always
 -- allocates a new sequence-backed ID. No old generation is reused or rewritten.
 SET LOCAL ROLE jas_si_agent_task_owner;
@@ -179,7 +172,7 @@ BEGIN
     RETURN true;
 END;
 $function$;
-RESET ROLE;
+REVOKE ALL ON FUNCTION public.jas_si_agent_one_time_gate_guard_history() FROM PUBLIC;
 
 -- Keep the established task-creation routine and its security contract, while
 -- resolving the current active generation rather than the historical ID 1.
@@ -220,6 +213,14 @@ BEGIN
     EXECUTE v_definition;
 END
 $block$;
+
+REVOKE ALL ON FUNCTION public.jas_si_agent_one_time_gate_open(uuid,text,text,integer) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.jas_si_agent_one_time_gate_close() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.jas_si_agent_task_create_with_one_time_gate(
+    uuid,uuid,bytea,text,bytea,text,jsonb,integer
+) FROM PUBLIC;
+REVOKE CREATE ON SCHEMA public FROM jas_si_agent_task_owner;
+RESET ROLE;
 
 DO $block$
 BEGIN
@@ -264,19 +265,9 @@ BEGIN
           'public.jas_si_agent_one_time_gate','INSERT')
        OR pg_catalog.has_table_privilege('jas_si_provisioner',
           'public.jas_si_agent_one_time_gate','UPDATE')
-       OR pg_catalog.has_table_privilege('jas_si_si_provisioner',
+       OR pg_catalog.has_table_privilege('jas_si_provisioner',
           'public.jas_si_agent_one_time_gate','DELETE') THEN
         RAISE EXCEPTION 'Runtime/provisioner regained direct gate table access';
     END IF;
 END
 $block$;
-
--- Preserve the original grants: runtime may call only the gated task creator;
--- it cannot administer or inspect the gate itself.
-REVOKE ALL ON FUNCTION public.jas_si_agent_one_time_gate_open(uuid,text,text,integer)
-    FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.jas_si_agent_one_time_gate_close()
-    FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.jas_si_agent_task_create_with_one_time_gate(
-    uuid,uuid,bytea,text,bytea,text,jsonb,integer
-) FROM PUBLIC;
