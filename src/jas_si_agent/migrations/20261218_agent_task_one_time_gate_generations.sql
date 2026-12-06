@@ -14,18 +14,14 @@ BEGIN
        OR pg_catalog.to_regprocedure('public.jas_si_agent_one_time_gate_close()') IS NULL THEN
         RAISE EXCEPTION 'The original one-time Agent gate migration must be applied first';
     END IF;
-    IF pg_catalog.pg_get_userbyid((
-        SELECT c.relowner FROM pg_catalog.pg_class c
-         WHERE c.oid='public.jas_si_agent_one_time_gate'::regclass
-    )) <> 'jas_si_agent_task_owner' THEN
-        RAISE EXCEPTION 'Unexpected one-time gate table owner';
-    END IF;
+    -- The original migration creates this table as the migration executor
+    -- and grants the task-owner role narrowly scoped DML privileges.
 END
 $block$;
 
 -- Replace the singleton CHECK with a monotonically increasing generation ID.
-GRANT CREATE ON SCHEMA public TO jas_si_agent_task_owner;
-SET LOCAL ROLE jas_si_agent_task_owner;
+-- Run table/sequence/index DDL as the existing table owner (migration executor);
+-- keep the SECURITY DEFINER routine and trigger-function owner as task_owner.
 ALTER TABLE public.jas_si_agent_one_time_gate
     DROP CONSTRAINT IF EXISTS jas_si_agent_one_time_gate_gate_id_check;
 ALTER TABLE public.jas_si_agent_one_time_gate
@@ -56,16 +52,16 @@ ALTER TABLE public.jas_si_agent_one_time_gate
     pg_catalog.nextval('public.jas_si_agent_one_time_gate_gate_id_seq'::regclass);
 GRANT USAGE, SELECT ON SEQUENCE public.jas_si_agent_one_time_gate_gate_id_seq
     TO jas_si_agent_task_owner;
-SET LOCAL ROLE jas_si_agent_task_owner;
 
--- Exactly one open OR consumed generation may exist at a time. A consumed gate
--- must be explicitly closed before another generation can be opened.
+-- Exactly one open OR consumed generation may exist at a time.
 CREATE UNIQUE INDEX IF NOT EXISTS jas_si_agent_one_time_gate_one_active_generation
     ON public.jas_si_agent_one_time_gate ((1))
     WHERE state IN ('open','consumed');
 
--- Protect all historical rows. The only permitted changes are the atomic
--- open -> consumed/closed and consumed -> closed lifecycle transitions.
+-- Protect all historical rows. The only permitted changes are atomic lifecycle
+-- transitions; scope and identity are immutable for every generation.
+GRANT CREATE ON SCHEMA public TO jas_si_agent_task_owner;
+SET LOCAL ROLE jas_si_agent_task_owner;
 CREATE OR REPLACE FUNCTION public.jas_si_agent_one_time_gate_guard_history()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -122,7 +118,12 @@ BEGIN
     RETURN NEW;
 END;
 $function$;
+REVOKE ALL ON FUNCTION public.jas_si_agent_one_time_gate_guard_history() FROM PUBLIC;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA public FROM jas_si_agent_task_owner;
 
+-- Table-owner DDL installs ENABLE ALWAYS guards; triggers execute the function
+-- under the calling role and the task owner retains only narrow DML privileges.
 DROP TRIGGER IF EXISTS jas_si_agent_one_time_gate_history_guard
     ON public.jas_si_agent_one_time_gate;
 CREATE TRIGGER jas_si_agent_one_time_gate_history_guard
@@ -138,7 +139,13 @@ CREATE TRIGGER jas_si_agent_one_time_gate_no_truncate
     FOR EACH STATEMENT EXECUTE FUNCTION public.jas_si_agent_one_time_gate_guard_history();
 ALTER TABLE public.jas_si_agent_one_time_gate
     ENABLE ALWAYS TRIGGER jas_si_agent_one_time_gate_no_truncate;
-RESET ROLE;
+
+REVOKE ALL PRIVILEGES ON TABLE public.jas_si_agent_one_time_gate
+    FROM PUBLIC, jas_si_runtime, jas_si_provisioner;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.jas_si_agent_one_time_gate
+    TO jas_si_agent_task_owner;
+REVOKE DELETE ON TABLE public.jas_si_agent_one_time_gate
+    FROM jas_si_agent_task_owner;
 
 -- Opening is serialized, rejects a second active generation, and always
 -- allocates a new sequence-backed ID. No old generation is reused or rewritten.
