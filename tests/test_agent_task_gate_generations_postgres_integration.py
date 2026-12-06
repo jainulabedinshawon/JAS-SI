@@ -40,9 +40,6 @@ class AgentGateGenerationPostgresTests(unittest.TestCase):
                 """,
                 (commit_sha, api_key_id, path),
             )
-            cur.execute(
-                "SELECT pg_catalog.setval('public.jas_si_agent_one_time_gate_gate_id_seq',1,true)"
-            )
 
             cur.execute(
                 "SELECT public.jas_si_agent_one_time_gate_open(%s,%s,%s,5)",
@@ -82,9 +79,6 @@ class AgentGateGenerationPostgresTests(unittest.TestCase):
                 (commit_sha, api_key_id, path),
             )
             cur.execute(
-                "SELECT pg_catalog.setval('public.jas_si_agent_one_time_gate_gate_id_seq',1,true)"
-            )
-            cur.execute(
                 "SELECT public.jas_si_agent_one_time_gate_open(%s,%s,%s,5)",
                 (api_key_id, commit_sha, path),
             )
@@ -102,7 +96,7 @@ class AgentGateGenerationPostgresTests(unittest.TestCase):
             )
             self.assertEqual(
                 cur.fetchall(),
-                [(1, "closed"), (2, "closed"), (3, "open")],
+                [(1, "closed"), (3, "closed"), (4, "open")],
             )
 
             # Closed rows cannot be rewritten, even by the table owner.
@@ -129,8 +123,8 @@ class AgentGateGenerationPostgresTests(unittest.TestCase):
                 """
                 SELECT count(*),bool_and(
                     (gate_id=1 AND state='closed' AND allowed_path=%s)
-                    OR (gate_id=2 AND state='closed' AND allowed_path=%s)
-                    OR (gate_id=3 AND state='open' AND allowed_path=%s)
+                    OR (gate_id=3 AND state='closed' AND allowed_path=%s)
+                    OR (gate_id=4 AND state='open' AND allowed_path=%s)
                 )
                   FROM public.jas_si_agent_one_time_gate
                 """,
