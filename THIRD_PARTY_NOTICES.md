@@ -2,7 +2,7 @@
 
 **Status:** Inventory only — not a legal license clearance, SBOM, or proof that every runtime/build/deployment dependency is represented.
 
-**Snapshot:** repository `main` at `83ab7df7e2fd50690046c980430387e1cd11f13f` (2026-12-06).
+**Snapshot:** repository `main` at `b0b843790686666952df2ace24c0fa9159718229` (2026-12-06).
 
 ## Core Python runtime lock
 
