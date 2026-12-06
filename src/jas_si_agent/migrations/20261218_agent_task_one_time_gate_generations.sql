@@ -60,8 +60,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS jas_si_agent_one_time_gate_one_active_generati
 
 -- Protect all historical rows. The only permitted changes are atomic lifecycle
 -- transitions; scope and identity are immutable for every generation.
-GRANT CREATE ON SCHEMA public TO jas_si_agent_task_owner;
-SET LOCAL ROLE jas_si_agent_task_owner;
+-- Keep the trigger guard owned by the migration/schema owner; it is an
+-- invoker-rights trigger function and does not need SECURITY DEFINER.
 CREATE OR REPLACE FUNCTION public.jas_si_agent_one_time_gate_guard_history()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -121,8 +121,6 @@ $function$;
 REVOKE ALL ON FUNCTION public.jas_si_agent_one_time_gate_guard_history() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.jas_si_agent_one_time_gate_guard_history()
     TO jas_si_agent_task_owner, neondb_owner;
-RESET ROLE;
-REVOKE CREATE ON SCHEMA public FROM jas_si_agent_task_owner;
 
 -- Table-owner DDL installs ENABLE ALWAYS guards; triggers execute the function
 -- under the calling role and the task owner retains only narrow DML privileges.
