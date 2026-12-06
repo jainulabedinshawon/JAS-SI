@@ -10,6 +10,7 @@ on:
       - fix/shared-api-rate-limiter-v1
     paths:
       - "README.md"
+      - "THIRD_PARTY_NOTICES.md"
       - "MASTER-ENGINEERING-DIRECTIVE.md"
       - "docs/**"
       - "src/jas_si_agent/**"
@@ -27,6 +28,7 @@ on:
       - fix/shared-api-rate-limiter-v1
     paths:
       - "README.md"
+      - "THIRD_PARTY_NOTICES.md"
       - "MASTER-ENGINEERING-DIRECTIVE.md"
       - "docs/**"
       - "src/jas_si_agent/**"

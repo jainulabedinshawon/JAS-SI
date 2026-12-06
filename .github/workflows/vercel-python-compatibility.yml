@@ -6,6 +6,7 @@ on:
   push:
     paths:
       - "README.md"
+      - "THIRD_PARTY_NOTICES.md"
       - "MASTER-ENGINEERING-DIRECTIVE.md"
       - "docs/**"
       - "main.py"
@@ -23,6 +24,7 @@ on:
       - main
     paths:
       - "README.md"
+      - "THIRD_PARTY_NOTICES.md"
       - "MASTER-ENGINEERING-DIRECTIVE.md"
       - "docs/**"
       - "main.py"
