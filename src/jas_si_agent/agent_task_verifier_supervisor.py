@@ -1,8 +1,8 @@
 """Supervised host process for JAS-SI's independent task verifier.
 
 The verifier uses a dedicated database login and independently collects
-GitHub evidence. It remains public-repository-only until a trusted,
-tenant-bound GitHub App provider and capability broker are implemented.
+GitHub evidence. Private repository reads use the task-scoped mTLS capability
+Broker; public-only mode remains fail-closed when Broker mode is disabled.
 GitHub App signing material is restricted to the isolated reconciler.
 """
 from __future__ import annotations
