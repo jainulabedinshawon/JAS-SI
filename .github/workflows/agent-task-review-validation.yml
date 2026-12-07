@@ -47,6 +47,7 @@ jobs:
         run: |
           candidates=(
             tests/test_agent_task_api.py
+            tests/test_agent_task_evidence_recollection.py
             tests/test_agent_task_verifier.py
             tests/test_agent_task_verifier_store.py
             tests/test_agent_task_verifier_supervisor.py
@@ -54,6 +55,7 @@ jobs:
             tests/test_agent_task_worker_runtime.py
             tests/test_agent_task_worker_store.py
             tests/test_agent_task_worker_supervisor.py
+            tests/test_github_capability_evidence.py
           )
           tests=()
           for path in "${candidates[@]}"; do
