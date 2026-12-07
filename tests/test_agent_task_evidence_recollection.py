@@ -154,8 +154,8 @@ class FakeBrokerClient:
         }
 
 
-class BrokerEvidenceRecollectionIntegrationTests(unittest.TestCase):
-    def test_recollection_uses_claim_bound_broker_and_persists_verified_result(self):
+class BrokerEvidenceRecollectionContractTests(unittest.TestCase):
+    def test_recollection_passes_claim_bound_broker_evidence_to_finalizer(self):
         broker = FakeBrokerClient()
         lease = AgentTaskLease(
             task_id=TASK_ID,
