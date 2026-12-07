@@ -142,7 +142,7 @@ class FakeBrokerClient:
         self.calls.append(("file", kwargs))
         content = b"independent broker evidence\\n"
         blob_sha = hashlib.sha1(
-            b"blob " + str(len(content)).encode("ascii") + b"\\0" + content
+            b"blob " + str(len(content)).encode("ascii") + b"\0" + content
         ).hexdigest()
         return {
             "repository": "owner/private",
