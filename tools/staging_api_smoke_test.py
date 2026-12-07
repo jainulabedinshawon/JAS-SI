@@ -28,6 +28,25 @@ from jas_si_agent.postgres_security_event_store import (  # noqa: E402
     PostgresSecurityEventStore,
 )
 
+EXPECTED_CHECKS = frozenset({
+    "missing_key_401",
+    "invalid_key_401",
+    "valid_key_authorized_endpoint_200",
+    "wrong_scope_denied_403",
+    "revoked_key_rejected_401",
+    "audit_chain_valid_after_revoke",
+    "exact_issue_and_revoke_audit_events",
+})
+
+
+def smoke_checks_succeeded(
+    checks: list[tuple[str, bool]], *, execution_error: bool = False
+) -> bool:
+    """Fail closed unless every required check ran exactly once and passed."""
+    names = [name for name, _ in checks]
+    complete = len(names) == len(EXPECTED_CHECKS) and set(names) == EXPECTED_CHECKS
+    return not execution_error and complete and all(passed for _, passed in checks)
+
 TENANT_ID = UUID("277b9f5a-160a-44d6-b47f-706decdfda03")
 # Immutable Vercel Preview deployment URL; do not accept this from workflow input.
 API_BASE_URL = "https://jas-7ai3sptdi-jainulabedinshan-3242.vercel.app"
@@ -80,6 +99,7 @@ def main() -> int:
     issued = None
     revoked = False
     checks: list[tuple[str, bool]] = []
+    execution_error = False
     try:
         registry = PostgresApiKeyRegistry(dsn, pepper.encode("utf-8"))
         print("provisioner_constructor=PASS")
@@ -108,6 +128,7 @@ def main() -> int:
             request_status("/v1/verify", issued.token) == 403,
         ))
     except Exception as exc:
+        execution_error = True
         # Report exception classes and database SQLSTATE only; never print
         # exception messages, which may contain connection or secret material.
         print(f"staging_error_type={type(exc).__name__}")
@@ -179,9 +200,15 @@ def main() -> int:
 
     for name, passed in checks:
         print(f"{name}={'PASS' if passed else 'FAIL'}")
+    checks_complete = (
+        len(checks) == len(EXPECTED_CHECKS)
+        and {name for name, _ in checks} == EXPECTED_CHECKS
+    )
+    print(f"all_expected_checks_executed={'PASS' if checks_complete else 'FAIL'}")
+    print(f"smoke_execution_error={'true' if execution_error else 'false'}")
     print(f"revoked_key_id={issued.key_id}")
     print(f"checks_passed={sum(p for _, p in checks)}/{len(checks)}")
-    return 0 if all(passed for _, passed in checks) else 1
+    return 0 if smoke_checks_succeeded(checks, execution_error=execution_error) else 1
 
 
 if __name__ == "__main__":
