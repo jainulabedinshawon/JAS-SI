@@ -13,6 +13,18 @@ on:
       - "tests/test_github_capability_*.py"
       - "requirements-broker-asgi-only.lock.txt"
       - ".github/workflows/agent-task-review-validation.yml"
+  push:
+    branches:
+      - feat/mainline-broker-evidence-recollection-v1
+    paths:
+      - "src/jas_si_agent/agent_task_*.py"
+      - "src/jas_si_agent/github_capability_*.py"
+      - "src/jas_si_agent/api.py"
+      - "src/jas_si_agent/migrations/*agent_task*.sql"
+      - "tests/test_agent_task_*.py"
+      - "tests/test_github_capability_*.py"
+      - "requirements-broker-asgi-only.lock.txt"
+      - ".github/workflows/agent-task-review-validation.yml"
 
 permissions:
   contents: read
