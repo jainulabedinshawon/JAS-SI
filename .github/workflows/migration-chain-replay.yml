@@ -11,6 +11,7 @@ on:
       - "tests/test_customer_identity_postgres_integration.py"
       - "tests/test_neon_managed_grantor_role_boundary.py"
       - "tests/test_agent_task_gate_generations_postgres_integration.py"
+      - "tests/test_github_oauth_attempt_postgres_integration.py"
   pull_request:
     branches:
       - main
@@ -140,6 +141,8 @@ jobs:
               "20261201_github_installation_binding.sql",
               "20261202_github_webhook_inbox.sql",
               "20261203_api_key_provisioner_rls_policies.sql",
+              "20261204_github_oauth_attempt_store.sql",
+              "20261206_github_installation_claims.sql",
               "20261204_api_key_provisioner_role_acl_reassert.sql",
               "20261201b_api_key_provisioner_tenant_column_acl_reassert.sql",
               "20261130a_general_runtime_default_acl_boundary.sql",
@@ -1205,6 +1208,9 @@ jobs:
       - name: Verify GitHub webhook inbox identity and state machine
         run: |
           python tests/test_github_webhook_inbox_postgres_integration.py
+      - name: Verify GitHub OAuth attempts and pending Installation claims
+        run: |
+          python tests/test_github_oauth_attempt_postgres_integration.py
       - name: Verify append-only Agent gate generations
         run: |
           python tests/test_agent_task_gate_generations_postgres_integration.py
