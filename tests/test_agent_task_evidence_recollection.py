@@ -140,7 +140,7 @@ class FakeBrokerClient:
 
     def read_file(self, **kwargs):
         self.calls.append(("file", kwargs))
-        content = b"independent broker evidence\\n"
+        content = b"independent broker evidence\n"
         blob_sha = hashlib.sha1(
             b"blob " + str(len(content)).encode("ascii") + b"\0" + content
         ).hexdigest()
