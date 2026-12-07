@@ -1,10 +1,18 @@
 from __future__ import annotations
 
+import hashlib
 import unittest
 import uuid
+from datetime import datetime, timezone
+from threading import Event
 from unittest.mock import Mock, patch
 
 from jas_si_agent.agent_task_evidence_recollection import AgentTaskEvidenceRecollector
+from jas_si_agent.agent_task_worker_store import AgentTaskLease
+from jas_si_agent.github_capability_evidence import (
+    BrokerGitHubEvidenceCollector,
+    build_broker_github_repository_read_handler,
+)
 from jas_si_agent.github_task_verifier import PersistedTask, TaskVerificationDecision, WorkerTaskReport
 from jas_si_agent.verification import VerificationStatus
 
@@ -116,6 +124,92 @@ class AgentTaskEvidenceRecollectorTests(unittest.TestCase):
                     AgentTaskEvidenceRecollector(
                         store=Mock(), collector=Mock(), batch_size=size,
                     )
+
+
+class FakeBrokerClient:
+    def __init__(self):
+        self.calls = []
+
+    def read_commit(self, **kwargs):
+        self.calls.append(("commit", kwargs))
+        return {
+            "repository": "owner/private",
+            "commit_sha": "a" * 40,
+            "tree_sha": "b" * 40,
+        }
+
+    def read_file(self, **kwargs):
+        self.calls.append(("file", kwargs))
+        content = b"independent broker evidence\\n"
+        blob_sha = hashlib.sha1(
+            b"blob " + str(len(content)).encode("ascii") + b"\\0" + content
+        ).hexdigest()
+        return {
+            "repository": "owner/private",
+            "commit_sha": "a" * 40,
+            "path": kwargs["path"],
+            "blob_sha": blob_sha,
+            "sha256": hashlib.sha256(content).hexdigest(),
+            "content": content,
+        }
+
+
+class BrokerEvidenceRecollectionIntegrationTests(unittest.TestCase):
+    def test_recollection_uses_claim_bound_broker_and_persists_verified_result(self):
+        broker = FakeBrokerClient()
+        lease = AgentTaskLease(
+            task_id=TASK_ID,
+            tenant_id=TENANT_ID,
+            task_type="github.read_repository",
+            input_payload={
+                "repository": "owner/private",
+                "commit_sha": "a" * 40,
+                "paths": ["README.md"],
+            },
+            attempt_count=1,
+            max_attempts=3,
+            lease_fence=7,
+            lease_expires_at=datetime.now(timezone.utc),
+        )
+        handler = build_broker_github_repository_read_handler(broker)
+        report = WorkerTaskReport(
+            task_id=TASK_ID,
+            claimed_success=True,
+            result_payload=handler.execute(lease, Event()),
+        )
+        task = PersistedTask(
+            task_id=TASK_ID,
+            tenant_id=TENANT_ID,
+            task_type="github.read_repository",
+            input_payload=lease.input_payload,
+            verifier_claim_token=CLAIM_TOKEN,
+        )
+        store = Mock()
+        store.claim_pending.return_value = [(REQUEST_ID, task, report)]
+        store.finalize_success.return_value = True
+        collector = BrokerGitHubEvidenceCollector(
+            collector_id="test-broker-recollector",
+            broker_client=broker,
+        )
+
+        result = AgentTaskEvidenceRecollector(
+            store=store, collector=collector, batch_size=1,
+        ).run_once()
+
+        self.assertEqual(result.finalized, 1)
+        store.finalize_success.assert_called_once()
+        decision = store.finalize_success.call_args.kwargs["decision"]
+        self.assertEqual(decision.status, VerificationStatus.VERIFIED_SUCCESS)
+        verifier_calls = [
+            call for call in broker.calls if call[1].get("role") == "verifier"
+        ]
+        self.assertEqual(len(verifier_calls), 2)
+        self.assertTrue(all(
+            call[1].get("task_id") == TASK_ID
+            and call[1].get("verifier_claim_token") == CLAIM_TOKEN
+            for call in verifier_calls
+        ))
+        self.assertTrue(all(call[1].get("lease_fence") is None for call in verifier_calls))
 
 
 if __name__ == "__main__":
