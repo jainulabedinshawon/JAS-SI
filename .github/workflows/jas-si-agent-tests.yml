@@ -19,6 +19,9 @@ on:
       - ".github/dependabot.yml"
       - ".github/workflows/**"
       - ".github/workflows/jas-si-agent-tests.yml"
+      - "requirements.in"
+      - "requirements.txt"
+      - "requirements.lock.txt"
 
   pull_request:
     branches:
@@ -37,6 +40,9 @@ on:
       - ".github/dependabot.yml"
       - ".github/workflows/**"
       - ".github/workflows/jas-si-agent-tests.yml"
+      - "requirements.in"
+      - "requirements.txt"
+      - "requirements.lock.txt"
 
   workflow_dispatch:
 
