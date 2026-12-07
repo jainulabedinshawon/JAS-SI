@@ -1,4 +1,4 @@
-name: JAS-SI Post-Merge Security Verification
+name: JAS-SI Security Verification
 
 on:
   workflow_dispatch:
