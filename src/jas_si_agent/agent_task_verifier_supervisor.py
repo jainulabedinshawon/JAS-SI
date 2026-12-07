@@ -129,7 +129,8 @@ def main() -> None:
         raise SystemExit("Verifier database readiness preflight failed") from None
 
     # GitHub App signing material is restricted to the isolated reconciler.
-    # Until an authenticated capability broker exists, this host is public-only.
+    # The isolated capability Broker, when explicitly enabled below, is the only
+    # path for private repository reads; signing material never enters this host.
     if any(os.environ.get(name, "").strip() for name in (
         "JAS_SI_GITHUB_APP_ID",
         "GITHUB_APP_ID",
