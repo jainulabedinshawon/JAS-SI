@@ -18,6 +18,12 @@ from jas_si_agent.config import Settings
 
 
 class TestTrustedAnchorEnvironmentConfig(unittest.TestCase):
+    def test_standalone_github_app_id_is_ignored_when_oauth_is_disabled(self) -> None:
+        with patch.dict(os.environ, {"JAS_SI_GITHUB_APP_ID": "5818164"}, clear=True):
+            settings = Settings.from_env()
+        self.assertIsNone(settings.github_app_id)
+        self.assertIsNone(settings.github_oauth_client_id)
+
     def test_github_capability_workload_identity_registry_is_optional(self) -> None:
         with patch.dict(os.environ, {}, clear=True):
             settings = Settings.from_env()
