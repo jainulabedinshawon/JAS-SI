@@ -69,12 +69,17 @@ jobs:
       - name: Replay every migration twice on a clean database
         run: |
           python - <<'PY'
+          import hashlib
           import json
           import os
           from pathlib import Path
+          import sys
+          from datetime import datetime, timezone
+          from threading import Event
           import psycopg
 
           root = Path.cwd()
+          sys.path.insert(0, str(root / "src"))
           migration_dir = root / "src" / "jas_si_agent" / "migrations"
           migrations = (
               "001_create_audit_tables.sql",
@@ -846,7 +851,8 @@ jobs:
               )
               cur.execute("GRANT jas_si_agent_worker TO jas_si_agent_worker_test")
               cur.execute(
-                  "CREATE ROLE jas_si_agent_verifier_test LOGIN NOSUPERUSER NOCREATEDB "
+                  "CREATE ROLE jas_si_agent_verifier_test LOGIN PASSWORD "
+                  "'test-only-verifier-password' NOSUPERUSER NOCREATEDB "
                   "NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT"
               )
               cur.execute("GRANT jas_si_agent_verifier TO jas_si_agent_verifier_test")
@@ -984,6 +990,71 @@ jobs:
                       webhook_cur.execute("RELEASE SAVEPOINT webhook_review_history_denial")
                       webhook_cur.execute("RESET SESSION AUTHORIZATION")
               print("Verified GitHub webhook runtime member is denied customer human-review routines")
+
+              # Build a real Worker report through the existing task-scoped Broker
+              # handler. The later Verifier must independently re-read the same
+              # immutable task scope using its own claim token.
+              from jas_si_agent.agent_task_worker_store import AgentTaskLease
+              from jas_si_agent.github_capability_evidence import (
+                  BrokerGitHubEvidenceCollector,
+                  build_broker_github_repository_read_handler,
+              )
+
+              class EvidenceRecollectionBrokerFixture:
+                  def __init__(self):
+                      self.calls = []
+                      self.content = b"postgres adapter integration evidence\\n"
+                      self.blob_sha = hashlib.sha1(
+                          b"blob " + str(len(self.content)).encode("ascii")
+                          + b"\\0" + self.content
+                      ).hexdigest()
+
+                  def read_commit(self, **kwargs):
+                      self.calls.append(("commit", dict(kwargs)))
+                      return {
+                          "repository": "owner/recollection-fixture",
+                          "commit_sha": "a" * 40,
+                          "tree_sha": "b" * 40,
+                      }
+
+                  def read_file(self, **kwargs):
+                      self.calls.append(("file", dict(kwargs)))
+                      return {
+                          "repository": "owner/recollection-fixture",
+                          "commit_sha": "a" * 40,
+                          "path": kwargs["path"],
+                          "blob_sha": self.blob_sha,
+                          "sha256": hashlib.sha256(self.content).hexdigest(),
+                          "content": self.content,
+                      }
+
+              recollection_broker = EvidenceRecollectionBrokerFixture()
+              worker_lease = AgentTaskLease(
+                  task_id=review_task_more_id,
+                  tenant_id=review_tenant_id,
+                  task_type="github.read_repository",
+                  input_payload={
+                      "repository": "owner/recollection-fixture",
+                      "commit_sha": "a" * 40,
+                      "paths": ["README.md"],
+                  },
+                  attempt_count=1,
+                  max_attempts=3,
+                  lease_fence=7,
+                  lease_expires_at=datetime.now(timezone.utc),
+              )
+              worker_handler = build_broker_github_repository_read_handler(
+                  recollection_broker
+              )
+              worker_report_payload = worker_handler.execute(worker_lease, Event())
+              cur.execute(
+                  "UPDATE public.jas_si_agent_tasks SET result_payload=%s::jsonb "
+                  "WHERE task_id=%s AND tenant_id=%s",
+                  (json.dumps(worker_report_payload), review_task_more_id, review_tenant_id),
+              )
+              if cur.rowcount != 1:
+                  raise SystemExit("Worker evidence report fixture was not persisted")
+              print("Seeded persisted Worker report using the task-scoped Broker adapter")
 
               # The customer API connects with the exact jas_si_runtime login.
               # Do not authorize arbitrary members of that role.
@@ -1220,43 +1291,69 @@ jobs:
                   raise SystemExit(f"Human review audit was mutated: {immutable_audit!r}")
               print("Verified Human Review runtime boundary: tenant isolation, atomic disposition, idempotency and immutable audit")
 
-              # Exercise the real Evidence Request queue, verifier capability,
-              # claim fence, base evidence finalizer, and atomic request completion.
-              cur.execute("RESET SESSION AUTHORIZATION")
-              cur.execute("SET SESSION AUTHORIZATION jas_si_agent_verifier_login")
-              cur.execute("SET ROLE jas_si_agent_verifier")
-              cur.execute(
-                  "SELECT request_id,task_id,tenant_id,claim_token "
-                  "FROM public.jas_si_agent_evidence_request_claim(1,120)"
+              # Exercise the production Python adapter end to end against this
+              # disposable PostgreSQL database: claim the persisted request,
+              # reconstruct the Worker report, independently re-read via the
+              # Broker collector, and atomically persist verified evidence.
+              from psycopg.conninfo import make_conninfo
+              from jas_si_agent.agent_task_evidence_recollection import (
+                  AgentTaskEvidenceRecollector,
+                  PostgresAgentEvidenceRequestStore,
               )
-              evidence_claim = cur.fetchone()
-              if evidence_claim is None or evidence_claim[1] != review_task_more_id:
-                  raise SystemExit(f"Evidence recollection request was not claimable: {evidence_claim!r}")
-              evidence_request_id,evidence_task_id,evidence_tenant_id,evidence_claim_token = evidence_claim
-              evidence_id = uuid4()
-              evidence_digest = bytes([17]) * 32
-              evidence_payload = {
-                  "task_id": str(evidence_task_id),
-                  "tenant_id": str(evidence_tenant_id),
-                  "collector_id": "postgres-evidence-recollection-integration",
-                  "verification_status": "VERIFIED_SUCCESS",
-                  "repository": "owner/recollection-fixture",
-                  "commit_sha": "a" * 40,
-                  "evidence_digest": evidence_digest.hex(),
-              }
-              cur.execute(
-                  """SELECT public.jas_si_agent_evidence_request_finalize_success(
-                       %s,%s,%s,%s,%s,%s,%s,%s,pg_catalog.clock_timestamp())""",
-                  (evidence_request_id,evidence_task_id,evidence_tenant_id,
-                   evidence_claim_token,evidence_id,
-                   "postgres-evidence-recollection-integration",evidence_digest,
-                   json.dumps(evidence_payload)),
+
+              verifier_dsn = make_conninfo(
+                  dsn,
+                  user="jas_si_agent_verifier_test",
+                  password="test-only-verifier-password",
               )
-              if cur.fetchone()[0] is not True:
-                  raise SystemExit("Evidence recollection finalization returned false")
-              # The verifier capability intentionally has no direct table
-              # privileges. End its identity-bound session before the
-              # privileged integration harness inspects persisted state.
+              evidence_store = PostgresAgentEvidenceRequestStore(verifier_dsn)
+              evidence_collector = BrokerGitHubEvidenceCollector(
+                  collector_id="postgres-evidence-recollection-integration",
+                  broker_client=recollection_broker,
+              )
+              recollection_result = AgentTaskEvidenceRecollector(
+                  store=evidence_store,
+                  collector=evidence_collector,
+                  batch_size=1,
+              ).run_once()
+              if (
+                  recollection_result.scanned != 1
+                  or recollection_result.finalized != 1
+                  or recollection_result.inconclusive != 0
+                  or recollection_result.lost_claim != 0
+              ):
+                  raise SystemExit(
+                      f"Python evidence recollection adapter returned unexpected result: {recollection_result!r}"
+                  )
+              verifier_calls = [
+                  (operation, kwargs)
+                  for operation, kwargs in recollection_broker.calls
+                  if kwargs.get("role") == "verifier"
+              ]
+              if (
+                  len(verifier_calls) != 2
+                  or any(kwargs.get("task_id") != review_task_more_id
+                         for _, kwargs in verifier_calls)
+                  or any(not isinstance(kwargs.get("verifier_claim_token"), uuid4().__class__)
+                         for _, kwargs in verifier_calls)
+                  or any(kwargs.get("lease_fence") is not None
+                         for _, kwargs in verifier_calls)
+              ):
+                  raise SystemExit(
+                      f"Independent verifier Broker calls were not claim-bound: {verifier_calls!r}"
+                  )
+              if not any(
+                  operation == "commit" and kwargs.get("role") == "worker"
+                  for operation, kwargs in recollection_broker.calls
+              ):
+                  raise SystemExit("Persisted Worker report was not produced through Broker")
+              print(
+                  "Verified Python PostgreSQL Evidence Recollection adapter: "
+                  "persisted request claim -> Worker report -> independent Broker re-read "
+                  "-> atomic evidence/task/request finalization"
+              )
+              # End all adapter sessions before the privileged harness inspects
+              # persisted state; verifier has no direct table privileges.
               cur.execute("RESET SESSION AUTHORIZATION")
               cur.execute(
                   """SELECT r.status,q.status,q.verifier_evidence_id,
@@ -1269,11 +1366,21 @@ jobs:
                   (evidence_id,evidence_task_id,evidence_tenant_id,evidence_request_id),
               )
               evidence_final_state = cur.fetchone()
-              if evidence_final_state != ("completed","succeeded",evidence_id,1):
+              if (
+                  evidence_final_state is None
+                  or evidence_final_state[0] != "completed"
+                  or evidence_final_state[1] != "succeeded"
+                  or evidence_final_state[2] is None
+                  or evidence_final_state[3] != 1
+              ):
                   raise SystemExit(
                       f"Evidence recollection did not atomically finalize task and request: {evidence_final_state!r}"
                   )
-              print("Verified PostgreSQL Evidence Recollection: review enqueue -> verifier claim -> fenced evidence finalization -> succeeded task and completed request")
+              print(
+                  "Verified PostgreSQL Evidence Recollection: Python adapter, "
+                  "independent Broker evidence, persisted evidence record, "
+                  "succeeded task and completed request"
+              )
           PY
       - name: Verify Neon managed grantor role boundary
         run: |
