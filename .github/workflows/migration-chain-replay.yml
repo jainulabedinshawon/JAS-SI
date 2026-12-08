@@ -414,8 +414,19 @@ jobs:
                       'public.jas_si_agent_task_review_events','REFERENCES')
                     OR pg_catalog.has_any_column_privilege('jas_si_agent_task_owner',
                       'public.jas_si_agent_task_review_events','UPDATE')
-                    OR pg_catalog.has_any_column_privilege('jas_si_agent_task_owner',
+                    OR pg_catalog.has_table_privilege('jas_si_agent_task_owner',
                       'public.jas_si_agent_task_review_events','REFERENCES')
+                    OR EXISTS (
+                      SELECT 1
+                        FROM pg_catalog.pg_attribute a
+                        CROSS JOIN LATERAL pg_catalog.aclexplode(a.attacl) acl
+                        JOIN pg_catalog.pg_roles grantee ON grantee.oid=acl.grantee
+                       WHERE a.attrelid='public.jas_si_agent_task_review_events'::regclass
+                         AND a.attnum>0 AND NOT a.attisdropped
+                         AND grantee.rolname='jas_si_agent_task_owner'
+                         AND acl.privilege_type='REFERENCES'
+                         AND a.attname<>'decision_event_id'
+                    )
                     OR EXISTS (
                       SELECT 1 FROM pg_catalog.pg_attribute a
                       CROSS JOIN LATERAL pg_catalog.aclexplode(a.attacl) acl
