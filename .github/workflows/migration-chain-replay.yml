@@ -69,6 +69,7 @@ jobs:
       - name: Replay every migration twice on a clean database
         run: |
           python - <<'PY'
+          import json
           import os
           from pathlib import Path
           import psycopg
@@ -912,11 +913,12 @@ jobs:
               cur.execute(
                   """INSERT INTO public.jas_si_agent_tasks(
                        task_id,tenant_id,api_key_id,idempotency_key,request_hash,
-                       task_type,status,input_payload,verifier_attempt_count,
+                       task_type,status,input_payload,result_payload,verifier_attempt_count,
                        verifier_last_status,verifier_last_reason
                      ) VALUES (%s,%s,%s,%s,%s,'github.read_repository',
-                               'human_review_required','{}'::jsonb,3,
-                               'INCONCLUSIVE','EVIDENCE_MISSING')""",
+                               'human_review_required',
+                               '{"repository":"owner/recollection-fixture","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","paths":["README.md"]}'::jsonb,
+                               '{}'::jsonb,3,'INCONCLUSIVE','EVIDENCE_MISSING')""",
                   (review_task_more_id,review_tenant_id,review_key_id,"review-more",
                    bytes([10])*32),
               )
