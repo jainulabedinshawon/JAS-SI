@@ -1363,12 +1363,13 @@ jobs:
               cur.execute(
                   """SELECT r.status,q.status,q.verifier_evidence_id,
                             (SELECT count(*) FROM public.jas_si_agent_evidence_records e
-                              WHERE e.evidence_id=%s AND e.task_id=%s AND e.tenant_id=%s)
+                              WHERE e.evidence_id=q.verifier_evidence_id
+                                AND e.task_id=q.task_id AND e.tenant_id=q.tenant_id)
                        FROM public.jas_si_agent_evidence_requests r
                        JOIN public.jas_si_agent_tasks q
                          ON q.task_id=r.task_id AND q.tenant_id=r.tenant_id
-                      WHERE r.request_id=%s""",
-                  (evidence_id,evidence_task_id,evidence_tenant_id,evidence_request_id),
+                      WHERE r.task_id=%s AND r.tenant_id=%s""",
+                  (review_task_more_id,review_tenant_id),
               )
               evidence_final_state = cur.fetchone()
               if (
