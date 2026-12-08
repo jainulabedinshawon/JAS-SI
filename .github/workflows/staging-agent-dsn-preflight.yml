@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - ops/staging-dsn-preflight
+      - ops/staging-dsn-preflight-v2
     paths:
       - ".github/workflows/staging-agent-dsn-preflight.yml"
 
@@ -100,11 +101,21 @@ jobs:
                                   f"FAIL: {expected_login} has an elevated PostgreSQL role attribute"
                               )
 
+                          # Capability grants are intentionally SET-only because
+                          # the login role is NOINHERIT. Assume the dedicated role
+                          # explicitly before checking its SECURITY DEFINER routines.
+                          cur.execute("SET LOCAL ROLE " + capability)
+                          cur.execute("SELECT current_user")
+                          if cur.fetchone()[0] != capability:
+                              raise SystemExit(
+                                  f"FAIL: {expected_login} could not assume its capability role"
+                              )
+
                           for routine in routines:
                               signature = "public." + routine
                               cur.execute(
                                   "SELECT pg_catalog.to_regprocedure(%s) IS NOT NULL, "
-                                  "pg_catalog.has_function_privilege(session_user, %s, 'EXECUTE')",
+                                  "pg_catalog.has_function_privilege(current_user, %s, 'EXECUTE')",
                                   (signature, signature),
                               )
                               exists, can_execute = cur.fetchone()
