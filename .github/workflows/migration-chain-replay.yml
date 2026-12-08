@@ -1191,7 +1191,13 @@ jobs:
               try:
                   cur.execute("TRUNCATE public.jas_si_agent_task_review_events")
               except psycopg.Error as exc:
-                  if exc.sqlstate != "55000":
+                  blocked_by_immutable_trigger = exc.sqlstate == "55000"
+                  blocked_by_evidence_fk = (
+                      exc.sqlstate == "0A000"
+                      and "jas_si_agent_evidence_requests"
+                      in (exc.diag.message_detail or "")
+                  )
+                  if not (blocked_by_immutable_trigger or blocked_by_evidence_fk):
                       raise
                   cur.execute("ROLLBACK TO SAVEPOINT review_audit_truncate_guard")
               else:
