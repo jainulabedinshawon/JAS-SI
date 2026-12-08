@@ -1291,6 +1291,11 @@ jobs:
                   raise SystemExit(f"Human review audit was mutated: {immutable_audit!r}")
               print("Verified Human Review runtime boundary: tenant isolation, atomic disposition, idempotency and immutable audit")
 
+              # The verifier adapter opens a separate PostgreSQL connection. Commit
+              # the review event and its trigger-created evidence request first so
+              # that the independent connection can claim the persisted request.
+              conn.commit()
+
               # Exercise the production Python adapter end to end against this
               # disposable PostgreSQL database: claim the persisted request,
               # reconstruct the Worker report, independently re-read via the
