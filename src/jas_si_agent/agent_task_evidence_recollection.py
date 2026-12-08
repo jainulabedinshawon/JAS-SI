@@ -43,6 +43,19 @@ class PostgresAgentEvidenceRequestStore:
             raise ValueError("Dedicated verifier PostgreSQL DSN is required")
         self._dsn = dsn.strip()
 
+    def _connect(self):
+        """Assume the verifier capability role for each dedicated-login session."""
+        import psycopg
+
+        connection = psycopg.connect(self._dsn)
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SET ROLE jas_si_agent_verifier")
+            return connection
+        except Exception:
+            connection.close()
+            raise
+
     def claim_pending(self, *, limit: int = 10, lease_seconds: int = 120):
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 20:
             raise ValueError("evidence request batch limit must be between 1 and 20")
@@ -50,7 +63,7 @@ class PostgresAgentEvidenceRequestStore:
             raise ValueError("evidence request lease must be between 5 and 300 seconds")
         try:
             import psycopg
-            with psycopg.connect(self._dsn) as connection, connection.cursor() as cursor:
+            with self._connect() as connection, connection.cursor() as cursor:
                 cursor.execute(
                     """SELECT request_id,task_id,tenant_id,task_type,input_payload,
                               result_payload,claim_token
@@ -94,7 +107,7 @@ class PostgresAgentEvidenceRequestStore:
             raise ValueError("A valid claimed evidence request and reason code are required")
         try:
             import psycopg
-            with psycopg.connect(self._dsn) as connection, connection.cursor() as cursor:
+            with self._connect() as connection, connection.cursor() as cursor:
                 cursor.execute(
                     """SELECT public.jas_si_agent_evidence_request_record_inconclusive(
                          %s,%s,%s,%s,%s)""",
@@ -118,7 +131,7 @@ class PostgresAgentEvidenceRequestStore:
         try:
             import psycopg
             from psycopg.types.json import Jsonb
-            with psycopg.connect(self._dsn) as connection, connection.cursor() as cursor:
+            with self._connect() as connection, connection.cursor() as cursor:
                 cursor.execute(
                     """SELECT public.jas_si_agent_evidence_request_finalize_success(
                          %s,%s,%s,%s,%s,%s,%s,%s,%s)""",
