@@ -153,6 +153,7 @@ jobs:
               "20261203_agent_task_human_review_queue.sql",
               "20261204_agent_task_review_tenant_pair_fk.sql",
               "20261204_agent_task_evidence_recollection.sql",
+              "20261208_agent_task_review_audit_trigger_acl_revoke.sql",
               "20261213_agent_task_db_principal_binding.sql",
               "20261214_agent_login_set_role_boundary.sql",
               "20261217_agent_task_one_time_gate.sql",
