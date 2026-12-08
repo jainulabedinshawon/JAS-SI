@@ -1006,7 +1006,7 @@ jobs:
                       self.content = b"postgres adapter integration evidence\\n"
                       self.blob_sha = hashlib.sha1(
                           b"blob " + str(len(self.content)).encode("ascii")
-                          + b"\\0" + self.content
+                          + b"\0" + self.content
                       ).hexdigest()
 
                   def read_commit(self, **kwargs):
