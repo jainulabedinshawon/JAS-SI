@@ -16,6 +16,7 @@ on:
       - main
       - feat/customer-identity-onboarding-v1
       - fix/tenant-suspension-locking-after-onboarding-fix
+      - feat/mainline-broker-evidence-recollection-v1
     paths:
       - "src/jas_si_agent/migrations/**"
       - ".github/workflows/migration-chain-replay.yml"
@@ -898,11 +899,12 @@ jobs:
               cur.execute(
                   """INSERT INTO public.jas_si_agent_tasks(
                        task_id,tenant_id,api_key_id,idempotency_key,request_hash,
-                       task_type,status,input_payload,verifier_attempt_count,
+                       task_type,status,input_payload,result_payload,verifier_attempt_count,
                        verifier_last_status,verifier_last_reason
                      ) VALUES (%s,%s,%s,%s,%s,'github.read_repository',
-                               'human_review_required','{}'::jsonb,3,
-                               'INCONCLUSIVE','EVIDENCE_MISSING')""",
+                               'human_review_required',
+                               '{"repository":"owner/recollection-fixture","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","paths":["README.md"]}'::jsonb,
+                               '{}'::jsonb,3,'INCONCLUSIVE','EVIDENCE_MISSING')""",
                   (review_task_id,review_tenant_id,review_key_id,"review-close",
                    bytes([9])*32),
               )
@@ -1215,7 +1217,59 @@ jobs:
               if immutable_audit != (2, True):
                   raise SystemExit(f"Human review audit was mutated: {immutable_audit!r}")
               print("Verified Human Review runtime boundary: tenant isolation, atomic disposition, idempotency and immutable audit")
+
+              # Exercise the real Evidence Request queue, verifier capability,
+              # claim fence, base evidence finalizer, and atomic request completion.
               cur.execute("RESET SESSION AUTHORIZATION")
+              cur.execute("SET SESSION AUTHORIZATION jas_si_agent_verifier_login")
+              cur.execute("SET ROLE jas_si_agent_verifier")
+              cur.execute(
+                  "SELECT request_id,task_id,tenant_id,claim_token "
+                  "FROM public.jas_si_agent_evidence_request_claim(1,120)"
+              )
+              evidence_claim = cur.fetchone()
+              if evidence_claim is None or evidence_claim[1] != review_task_more_id:
+                  raise SystemExit(f"Evidence recollection request was not claimable: {evidence_claim!r}")
+              evidence_request_id,evidence_task_id,evidence_tenant_id,evidence_claim_token = evidence_claim
+              evidence_id = uuid4()
+              evidence_digest = bytes([17]) * 32
+              evidence_payload = {
+                  "task_id": str(evidence_task_id),
+                  "tenant_id": str(evidence_tenant_id),
+                  "collector_id": "postgres-evidence-recollection-integration",
+                  "verification_status": "VERIFIED_SUCCESS",
+                  "repository": "owner/recollection-fixture",
+                  "commit_sha": "a" * 40,
+                  "evidence_digest": evidence_digest.hex(),
+              }
+              cur.execute(
+                  """SELECT public.jas_si_agent_evidence_request_finalize_success(
+                       %s,%s,%s,%s,%s,%s,%s,%s,pg_catalog.clock_timestamp())""",
+                  (evidence_request_id,evidence_task_id,evidence_tenant_id,
+                   evidence_claim_token,evidence_id,
+                   "postgres-evidence-recollection-integration",evidence_digest,
+                   json.dumps(evidence_payload)),
+              )
+              if cur.fetchone()[0] is not True:
+                  raise SystemExit("Evidence recollection finalization returned false")
+              cur.execute(
+                  """SELECT r.status,q.status,q.verifier_evidence_id,
+                            (SELECT count(*) FROM public.jas_si_agent_evidence_records e
+                              WHERE e.evidence_id=%s AND e.task_id=%s AND e.tenant_id=%s)
+                       FROM public.jas_si_agent_evidence_requests r
+                       JOIN public.jas_si_agent_tasks q
+                         ON q.task_id=r.task_id AND q.tenant_id=r.tenant_id
+                      WHERE r.request_id=%s""",
+                  (evidence_id,evidence_task_id,evidence_tenant_id,evidence_request_id),
+              )
+              evidence_final_state = cur.fetchone()
+              if evidence_final_state != ("completed","succeeded",evidence_id,1):
+                  raise SystemExit(
+                      f"Evidence recollection did not atomically finalize task and request: {evidence_final_state!r}"
+                  )
+              cur.execute("RESET ROLE")
+              cur.execute("RESET SESSION AUTHORIZATION")
+              print("Verified PostgreSQL Evidence Recollection: review enqueue -> verifier claim -> fenced evidence finalization -> succeeded task and completed request")
           PY
       - name: Verify Neon managed grantor role boundary
         run: |
