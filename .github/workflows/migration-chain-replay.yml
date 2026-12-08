@@ -12,11 +12,13 @@ on:
       - "tests/test_neon_managed_grantor_role_boundary.py"
       - "tests/test_agent_task_gate_generations_postgres_integration.py"
       - "tests/test_github_oauth_attempt_postgres_integration.py"
+      - "tests/test_github_oauth_attempt_postgres_integration.py"
   pull_request:
     branches:
       - main
       - feat/customer-identity-onboarding-v1
       - fix/tenant-suspension-locking-after-onboarding-fix
+      - feat/mainline-github-oauth-pkce-integration-v1
     paths:
       - "src/jas_si_agent/migrations/**"
       - ".github/workflows/migration-chain-replay.yml"
