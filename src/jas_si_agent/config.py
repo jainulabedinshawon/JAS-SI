@@ -168,26 +168,28 @@ def _read_github_oauth_config() -> tuple[Optional[str], Optional[str], Optional[
         "JAS_SI_GITHUB_OAUTH_ACTIVE_KEY_VERSION",
     )
     values = {name: os.getenv(name) for name in oauth_names}
-    raw_app_id = os.getenv("JAS_SI_GITHUB_APP_ID")
-    app_id = None
-    if raw_app_id:
-        try:
-            app_id = int(raw_app_id)
-        except ValueError:
-            raise ValueError("JAS_SI_GITHUB_APP_ID must be a positive integer") from None
-        if app_id <= 0:
-            raise ValueError("JAS_SI_GITHUB_APP_ID must be a positive integer")
 
+    # The shared API must ignore a standalone GitHub App ID unless the
+    # complete OAuth feature is being configured. This prevents unrelated
+    # Broker/App environment from breaking normal API startup.
     if not any(value for value in values.values()):
-        return None, None, None, None, None, app_id
-    if not all(values.values()) or app_id is None:
+        return None, None, None, None, None, None
+
+    raw_app_id = os.getenv("JAS_SI_GITHUB_APP_ID")
+    try:
+        app_id = int(raw_app_id or "")
+    except ValueError:
+        raise ValueError("JAS_SI_GITHUB_APP_ID must be a positive integer") from None
+    if app_id <= 0:
+        raise ValueError("JAS_SI_GITHUB_APP_ID must be a positive integer")
+    if not all(values.values()):
         raise ValueError("GitHub OAuth configuration and App ID must be supplied as a complete set")
 
     client_id = values[oauth_names[0]]
     client_secret = values[oauth_names[1]]
     redirect_uri = values[oauth_names[2]]
     active_version = values[oauth_names[4]]
-    if not client_id or not re.fullmatch(r"^(?:Iv1\.)?[A-Za-z0-9_-]{8,128}$", client_id):
+    if not client_id or not re.fullmatch(r"^(?:Iv1\\.)?[A-Za-z0-9_-]{8,128}$", client_id):
         raise ValueError("JAS_SI_GITHUB_OAUTH_CLIENT_ID is invalid")
     if not client_secret or not 20 <= len(client_secret) <= 512:
         raise ValueError("JAS_SI_GITHUB_OAUTH_CLIENT_SECRET is invalid")
