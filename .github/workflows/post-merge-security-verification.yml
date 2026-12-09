@@ -35,7 +35,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: jas-si-post-merge-security-${{ github.ref }}
+  group: jas-si-security-verification-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -82,7 +82,7 @@ jobs:
       - name: Record verification context
         run: |
           {
-            echo "JAS-SI Post-Merge Security Verification"
+            echo "JAS-SI Security Verification"
             echo "Commit: $GITHUB_SHA"
             echo "Ref: $GITHUB_REF"
             echo "Python:"
