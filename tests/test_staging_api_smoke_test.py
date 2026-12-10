@@ -1,6 +1,10 @@
 import unittest
 
-from tools.staging_api_smoke_test import EXPECTED_CHECKS, smoke_checks_succeeded
+from tools.staging_api_smoke_test import (
+    EXPECTED_CHECKS,
+    cleanup_privileges_sufficient,
+    smoke_checks_succeeded,
+)
 
 
 class StagingApiSmokeFailClosedTests(unittest.TestCase):
@@ -27,6 +31,13 @@ class StagingApiSmokeFailClosedTests(unittest.TestCase):
         self.assertFalse(
             smoke_checks_succeeded(self.passing_checks(), execution_error=True)
         )
+
+    def test_cleanup_preflight_requires_both_update_columns(self):
+        self.assertTrue(cleanup_privileges_sufficient(True, True))
+        self.assertFalse(cleanup_privileges_sufficient(True, False))
+        self.assertFalse(cleanup_privileges_sufficient(False, True))
+        self.assertFalse(cleanup_privileges_sufficient(False, False))
+        self.assertFalse(cleanup_privileges_sufficient(None, True))
 
 
 if __name__ == "__main__":
