@@ -16,6 +16,7 @@ on:
       - main
       - feat/customer-identity-onboarding-v1
       - fix/tenant-suspension-locking-after-onboarding-fix
+      - feat/mainline-broker-evidence-recollection-v1
     paths:
       - "src/jas_si_agent/migrations/**"
       - ".github/workflows/migration-chain-replay.yml"
@@ -68,11 +69,17 @@ jobs:
       - name: Replay every migration twice on a clean database
         run: |
           python - <<'PY'
+          import hashlib
+          import json
           import os
           from pathlib import Path
+          import sys
+          from datetime import datetime, timezone
+          from threading import Event
           import psycopg
 
           root = Path.cwd()
+          sys.path.insert(0, str(root / "src"))
           migration_dir = root / "src" / "jas_si_agent" / "migrations"
           migrations = (
               "001_create_audit_tables.sql",
@@ -152,6 +159,8 @@ jobs:
               "20261202_agent_task_human_review_decisions.sql",
               "20261203_agent_task_human_review_queue.sql",
               "20261204_agent_task_review_tenant_pair_fk.sql",
+              "20261204_agent_task_evidence_recollection.sql",
+              "20261208_agent_task_review_audit_trigger_acl_revoke.sql",
               "20261213_agent_task_db_principal_binding.sql",
               "20261214_agent_login_set_role_boundary.sql",
               "20261217_agent_task_one_time_gate.sql",
@@ -413,8 +422,19 @@ jobs:
                       'public.jas_si_agent_task_review_events','REFERENCES')
                     OR pg_catalog.has_any_column_privilege('jas_si_agent_task_owner',
                       'public.jas_si_agent_task_review_events','UPDATE')
-                    OR pg_catalog.has_any_column_privilege('jas_si_agent_task_owner',
+                    OR pg_catalog.has_table_privilege('jas_si_agent_task_owner',
                       'public.jas_si_agent_task_review_events','REFERENCES')
+                    OR EXISTS (
+                      SELECT 1
+                        FROM pg_catalog.pg_attribute a
+                        CROSS JOIN LATERAL pg_catalog.aclexplode(a.attacl) acl
+                        JOIN pg_catalog.pg_roles grantee ON grantee.oid=acl.grantee
+                       WHERE a.attrelid='public.jas_si_agent_task_review_events'::regclass
+                         AND a.attnum>0 AND NOT a.attisdropped
+                         AND grantee.rolname='jas_si_agent_task_owner'
+                         AND acl.privilege_type='REFERENCES'
+                         AND a.attname<>'decision_event_id'
+                    )
                     OR EXISTS (
                       SELECT 1 FROM pg_catalog.pg_attribute a
                       CROSS JOIN LATERAL pg_catalog.aclexplode(a.attacl) acl
@@ -831,7 +851,8 @@ jobs:
               )
               cur.execute("GRANT jas_si_agent_worker TO jas_si_agent_worker_test")
               cur.execute(
-                  "CREATE ROLE jas_si_agent_verifier_test LOGIN NOSUPERUSER NOCREATEDB "
+                  "CREATE ROLE jas_si_agent_verifier_test LOGIN PASSWORD "
+                  "'test-only-verifier-password' NOSUPERUSER NOCREATEDB "
                   "NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT"
               )
               cur.execute("GRANT jas_si_agent_verifier TO jas_si_agent_verifier_test")
@@ -885,11 +906,12 @@ jobs:
               cur.execute(
                   """INSERT INTO public.jas_si_agent_tasks(
                        task_id,tenant_id,api_key_id,idempotency_key,request_hash,
-                       task_type,status,input_payload,verifier_attempt_count,
+                       task_type,status,input_payload,result_payload,verifier_attempt_count,
                        verifier_last_status,verifier_last_reason
                      ) VALUES (%s,%s,%s,%s,%s,'github.read_repository',
-                               'human_review_required','{}'::jsonb,3,
-                               'INCONCLUSIVE','EVIDENCE_MISSING')""",
+                               'human_review_required',
+                               '{"repository":"owner/recollection-fixture","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","paths":["README.md"]}'::jsonb,
+                               '{}'::jsonb,3,'INCONCLUSIVE','EVIDENCE_MISSING')""",
                   (review_task_id,review_tenant_id,review_key_id,"review-close",
                    bytes([9])*32),
               )
@@ -897,11 +919,12 @@ jobs:
               cur.execute(
                   """INSERT INTO public.jas_si_agent_tasks(
                        task_id,tenant_id,api_key_id,idempotency_key,request_hash,
-                       task_type,status,input_payload,verifier_attempt_count,
+                       task_type,status,input_payload,result_payload,verifier_attempt_count,
                        verifier_last_status,verifier_last_reason
                      ) VALUES (%s,%s,%s,%s,%s,'github.read_repository',
-                               'human_review_required','{}'::jsonb,3,
-                               'INCONCLUSIVE','EVIDENCE_MISSING')""",
+                               'human_review_required',
+                               '{"repository":"owner/recollection-fixture","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","paths":["README.md"]}'::jsonb,
+                               '{}'::jsonb,3,'INCONCLUSIVE','EVIDENCE_MISSING')""",
                   (review_task_more_id,review_tenant_id,review_key_id,"review-more",
                    bytes([10])*32),
               )
@@ -967,6 +990,71 @@ jobs:
                       webhook_cur.execute("RELEASE SAVEPOINT webhook_review_history_denial")
                       webhook_cur.execute("RESET SESSION AUTHORIZATION")
               print("Verified GitHub webhook runtime member is denied customer human-review routines")
+
+              # Build a real Worker report through the existing task-scoped Broker
+              # handler. The later Verifier must independently re-read the same
+              # immutable task scope using its own claim token.
+              from jas_si_agent.agent_task_worker_store import AgentTaskLease
+              from jas_si_agent.github_capability_evidence import (
+                  BrokerGitHubEvidenceCollector,
+                  build_broker_github_repository_read_handler,
+              )
+
+              class EvidenceRecollectionBrokerFixture:
+                  def __init__(self):
+                      self.calls = []
+                      self.content = b"postgres adapter integration evidence\\n"
+                      self.blob_sha = hashlib.sha1(
+                          b"blob " + str(len(self.content)).encode("ascii")
+                          + b"\0" + self.content
+                      ).hexdigest()
+
+                  def read_commit(self, **kwargs):
+                      self.calls.append(("commit", dict(kwargs)))
+                      return {
+                          "repository": "owner/recollection-fixture",
+                          "commit_sha": "a" * 40,
+                          "tree_sha": "b" * 40,
+                      }
+
+                  def read_file(self, **kwargs):
+                      self.calls.append(("file", dict(kwargs)))
+                      return {
+                          "repository": "owner/recollection-fixture",
+                          "commit_sha": "a" * 40,
+                          "path": kwargs["path"],
+                          "blob_sha": self.blob_sha,
+                          "sha256": hashlib.sha256(self.content).hexdigest(),
+                          "content": self.content,
+                      }
+
+              recollection_broker = EvidenceRecollectionBrokerFixture()
+              worker_lease = AgentTaskLease(
+                  task_id=review_task_more_id,
+                  tenant_id=review_tenant_id,
+                  task_type="github.read_repository",
+                  input_payload={
+                      "repository": "owner/recollection-fixture",
+                      "commit_sha": "a" * 40,
+                      "paths": ["README.md"],
+                  },
+                  attempt_count=1,
+                  max_attempts=3,
+                  lease_fence=7,
+                  lease_expires_at=datetime.now(timezone.utc),
+              )
+              worker_handler = build_broker_github_repository_read_handler(
+                  recollection_broker
+              )
+              worker_report_payload = worker_handler.execute(worker_lease, Event())
+              cur.execute(
+                  "UPDATE public.jas_si_agent_tasks SET result_payload=%s::jsonb "
+                  "WHERE task_id=%s AND tenant_id=%s",
+                  (json.dumps(worker_report_payload), review_task_more_id, review_tenant_id),
+              )
+              if cur.rowcount != 1:
+                  raise SystemExit("Worker evidence report fixture was not persisted")
+              print("Seeded persisted Worker report using the task-scoped Broker adapter")
 
               # The customer API connects with the exact jas_si_runtime login.
               # Do not authorize arbitrary members of that role.
@@ -1178,7 +1266,13 @@ jobs:
               try:
                   cur.execute("TRUNCATE public.jas_si_agent_task_review_events")
               except psycopg.Error as exc:
-                  if exc.sqlstate != "55000":
+                  blocked_by_immutable_trigger = exc.sqlstate == "55000"
+                  blocked_by_evidence_fk = (
+                      exc.sqlstate == "0A000"
+                      and "jas_si_agent_evidence_requests"
+                      in (exc.diag.message_detail or "")
+                  )
+                  if not (blocked_by_immutable_trigger or blocked_by_evidence_fk):
                       raise
                   cur.execute("ROLLBACK TO SAVEPOINT review_audit_truncate_guard")
               else:
@@ -1196,7 +1290,103 @@ jobs:
               if immutable_audit != (2, True):
                   raise SystemExit(f"Human review audit was mutated: {immutable_audit!r}")
               print("Verified Human Review runtime boundary: tenant isolation, atomic disposition, idempotency and immutable audit")
+
+              # The verifier adapter opens a separate PostgreSQL connection. Commit
+              # the review event and its trigger-created evidence request first so
+              # that the independent connection can claim the persisted request.
+              conn.commit()
+
+              # Exercise the production Python adapter end to end against this
+              # disposable PostgreSQL database: claim the persisted request,
+              # reconstruct the Worker report, independently re-read via the
+              # Broker collector, and atomically persist verified evidence.
+              from psycopg.conninfo import make_conninfo
+              from jas_si_agent.agent_task_evidence_recollection import (
+                  AgentTaskEvidenceRecollector,
+                  PostgresAgentEvidenceRequestStore,
+              )
+
+              verifier_dsn = make_conninfo(
+                  dsn,
+                  user="jas_si_agent_verifier_test",
+                  password="test-only-verifier-password",
+              )
+              evidence_store = PostgresAgentEvidenceRequestStore(verifier_dsn)
+              evidence_collector = BrokerGitHubEvidenceCollector(
+                  collector_id="postgres-evidence-recollection-integration",
+                  broker_client=recollection_broker,
+              )
+              recollection_result = AgentTaskEvidenceRecollector(
+                  store=evidence_store,
+                  collector=evidence_collector,
+                  batch_size=1,
+              ).run_once()
+              if (
+                  recollection_result.scanned != 1
+                  or recollection_result.finalized != 1
+                  or recollection_result.inconclusive != 0
+                  or recollection_result.lost_claim != 0
+              ):
+                  raise SystemExit(
+                      f"Python evidence recollection adapter returned unexpected result: {recollection_result!r}"
+                  )
+              verifier_calls = [
+                  (operation, kwargs)
+                  for operation, kwargs in recollection_broker.calls
+                  if kwargs.get("role") == "verifier"
+              ]
+              if (
+                  len(verifier_calls) != 2
+                  or any(kwargs.get("task_id") != review_task_more_id
+                         for _, kwargs in verifier_calls)
+                  or any(not isinstance(kwargs.get("verifier_claim_token"), uuid4().__class__)
+                         for _, kwargs in verifier_calls)
+                  or any(kwargs.get("lease_fence") is not None
+                         for _, kwargs in verifier_calls)
+              ):
+                  raise SystemExit(
+                      f"Independent verifier Broker calls were not claim-bound: {verifier_calls!r}"
+                  )
+              if not any(
+                  operation == "commit" and kwargs.get("role") == "worker"
+                  for operation, kwargs in recollection_broker.calls
+              ):
+                  raise SystemExit("Persisted Worker report was not produced through Broker")
+              print(
+                  "Verified Python PostgreSQL Evidence Recollection adapter: "
+                  "persisted request claim -> Worker report -> independent Broker re-read "
+                  "-> atomic evidence/task/request finalization"
+              )
+              # End all adapter sessions before the privileged harness inspects
+              # persisted state; verifier has no direct table privileges.
               cur.execute("RESET SESSION AUTHORIZATION")
+              cur.execute(
+                  """SELECT r.status,q.status,q.verifier_evidence_id,
+                            (SELECT count(*) FROM public.jas_si_agent_evidence_records e
+                              WHERE e.evidence_id=q.verifier_evidence_id
+                                AND e.task_id=q.task_id AND e.tenant_id=q.tenant_id)
+                       FROM public.jas_si_agent_evidence_requests r
+                       JOIN public.jas_si_agent_tasks q
+                         ON q.task_id=r.task_id AND q.tenant_id=r.tenant_id
+                      WHERE r.task_id=%s AND r.tenant_id=%s""",
+                  (review_task_more_id,review_tenant_id),
+              )
+              evidence_final_state = cur.fetchone()
+              if (
+                  evidence_final_state is None
+                  or evidence_final_state[0] != "completed"
+                  or evidence_final_state[1] != "succeeded"
+                  or evidence_final_state[2] is None
+                  or evidence_final_state[3] != 1
+              ):
+                  raise SystemExit(
+                      f"Evidence recollection did not atomically finalize task and request: {evidence_final_state!r}"
+                  )
+              print(
+                  "Verified PostgreSQL Evidence Recollection: Python adapter, "
+                  "independent Broker evidence, persisted evidence record, "
+                  "succeeded task and completed request"
+              )
           PY
       - name: Verify Neon managed grantor role boundary
         run: |

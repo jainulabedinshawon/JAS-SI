@@ -1,8 +1,8 @@
 """Supervised host process for JAS-SI's independent task verifier.
 
 The verifier uses a dedicated database login and independently collects
-GitHub evidence. It remains public-repository-only until a trusted,
-tenant-bound GitHub App provider and capability broker are implemented.
+GitHub evidence. Private repository reads use the task-scoped mTLS capability
+Broker; public-only mode remains fail-closed when Broker mode is disabled.
 GitHub App signing material is restricted to the isolated reconciler.
 """
 from __future__ import annotations
@@ -18,6 +18,10 @@ from jas_si_agent.agent_task_host_preflight import (
     verify_agent_host_database_access,
 )
 from jas_si_agent.agent_task_verifier import build_github_repository_verifier
+from jas_si_agent.agent_task_evidence_recollection import (
+    build_broker_github_evidence_recollector,
+    build_github_evidence_recollector,
+)
 from jas_si_agent.github_capability_client import GitHubCapabilityBrokerClient
 from jas_si_agent.github_capability_evidence import build_broker_github_repository_verifier
 
@@ -36,6 +40,7 @@ def run_verifier_loop(
     stop_event: threading.Event,
     poll_interval_seconds: float = 2.0,
     health_state: AgentHostHealthState | None = None,
+    evidence_recollector=None,
 ) -> None:
     """Run bounded verification batches with throttling and cooperative shutdown."""
     if (
@@ -62,6 +67,18 @@ def run_verifier_loop(
                 health_state.mark_failure()
             # Driver/provider exception text can contain DSNs or credentials.
             _LOG.error("verifier iteration failed; retrying after poll interval")
+        if evidence_recollector is not None:
+            try:
+                recollection = evidence_recollector.run_once()
+                _LOG.info(
+                    "evidence recollection scanned=%s finalized=%s inconclusive=%s lost_claim=%s",
+                    recollection.scanned, recollection.finalized,
+                    recollection.inconclusive, recollection.lost_claim,
+                )
+            except Exception:
+                # Keep ordinary verification and evidence-only recollection
+                # failure domains independent; neither can starve the other.
+                _LOG.error("evidence recollection iteration failed; retrying after poll interval")
         if stop_event.wait(float(poll_interval_seconds)):
             break
 
@@ -103,13 +120,17 @@ def main() -> None:
                 "public.jas_si_agent_task_verification_record_inconclusive(uuid,uuid,uuid,text)",
                 "public.jas_si_agent_task_verification_release(uuid,uuid,uuid)",
                 "public.jas_si_agent_task_finalize_success(uuid,uuid,uuid,uuid,text,bytea,jsonb,timestamptz)",
+                "public.jas_si_agent_evidence_request_claim(integer,integer)",
+                "public.jas_si_agent_evidence_request_record_inconclusive(uuid,uuid,uuid,uuid,text)",
+                "public.jas_si_agent_evidence_request_finalize_success(uuid,uuid,uuid,uuid,uuid,text,bytea,jsonb,timestamptz)",
             ),
         )
     except AgentHostPreflightError:
         raise SystemExit("Verifier database readiness preflight failed") from None
 
     # GitHub App signing material is restricted to the isolated reconciler.
-    # Until an authenticated capability broker exists, this host is public-only.
+    # The isolated capability Broker, when explicitly enabled below, is the only
+    # path for private repository reads; signing material never enters this host.
     if any(os.environ.get(name, "").strip() for name in (
         "JAS_SI_GITHUB_APP_ID",
         "GITHUB_APP_ID",
@@ -144,6 +165,21 @@ def main() -> None:
         )
     else:
         raise SystemExit("JAS_SI_GITHUB_CAPABILITY_BROKER_ENABLED must be true or false")
+    evidence_recollector = None
+    if broker_client is not None:
+        evidence_recollector = build_broker_github_evidence_recollector(
+            verifier_dsn=dsn,
+            collector_id=collector_id,
+            broker_client=broker_client,
+            batch_size=batch_size,
+        )
+    else:
+        evidence_recollector = build_github_evidence_recollector(
+            verifier_dsn=dsn,
+            credential_provider=_PublicRepositoryOnlyProvider(),
+            collector_id=collector_id,
+            batch_size=batch_size,
+        )
     stop_event = threading.Event()
 
     def request_stop(_signum, _frame) -> None:
@@ -161,6 +197,7 @@ def main() -> None:
             stop_event=stop_event,
             poll_interval_seconds=poll_interval,
             health_state=health_state,
+            evidence_recollector=evidence_recollector,
         )
     finally:
         health_server.close()
