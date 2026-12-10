@@ -889,24 +889,31 @@ class PostgresApiKeyRegistry:
 
     def customer_issue_key(self, session_token: str, key_name: str, scopes: Iterable[str], expires_at: datetime | None = None) -> IssuedApiKey:
         """Issue a key; tenant and account are derived from the live DB session."""
-        import psycopg
-        self._require_customer_runtime_boundary()
-        session_digest = self._customer_session_digest(session_token)
-        name = key_name.strip() if isinstance(key_name, str) else ""
-        scope_list = list(scopes)
-        scope_set = frozenset(scope_list)
-        if not name or len(name) > 120:
-            raise ApiKeyError("Key name must contain 1 to 120 characters")
-        if not scope_set or not scope_set.issubset(ALLOWED_SCOPES) or len(scope_set) != len(scope_list):
-            raise ApiKeyError("One or more API key scopes are invalid")
-        if expires_at is not None and (expires_at.tzinfo is None or expires_at <= datetime.now(timezone.utc) or expires_at > datetime.now(timezone.utc) + timedelta(days=365)):
-            raise ApiKeyError("Expiry must be a future timezone-aware timestamp within 365 days")
-        key_id = uuid.uuid4()
-        secret = secrets.token_bytes(KEY_SECRET_BYTES)
-        token = f"{KEY_PREFIX}{key_id.hex}_{_encode_secret(secret)}"
-        prefix = f"{KEY_PREFIX}{key_id.hex}"
-        run_id = f"customer-api:{uuid.uuid4()}"
+        stage = "import_psycopg"
         try:
+            import psycopg
+
+            stage = "runtime_boundary"
+            self._require_customer_runtime_boundary()
+            stage = "session_digest"
+            session_digest = self._customer_session_digest(session_token)
+            stage = "validate_request"
+            name = key_name.strip() if isinstance(key_name, str) else ""
+            scope_list = list(scopes)
+            scope_set = frozenset(scope_list)
+            if not name or len(name) > 120:
+                raise ApiKeyError("Key name must contain 1 to 120 characters")
+            if not scope_set or not scope_set.issubset(ALLOWED_SCOPES) or len(scope_set) != len(scope_list):
+                raise ApiKeyError("One or more API key scopes are invalid")
+            if expires_at is not None and (expires_at.tzinfo is None or expires_at <= datetime.now(timezone.utc) or expires_at > datetime.now(timezone.utc) + timedelta(days=365)):
+                raise ApiKeyError("Expiry must be a future timezone-aware timestamp within 365 days")
+            stage = "generate_key_material"
+            key_id = uuid.uuid4()
+            secret = secrets.token_bytes(KEY_SECRET_BYTES)
+            token = f"{KEY_PREFIX}{key_id.hex}_{_encode_secret(secret)}"
+            prefix = f"{KEY_PREFIX}{key_id.hex}"
+            run_id = f"customer-api:{uuid.uuid4()}"
+            stage = "database_issue"
             with self._connect(psycopg) as connection, connection.cursor() as cursor:
                 cursor.execute(
                     "SELECT * FROM public.customer_api_key_issue(%s,%s,%s,%s,%s,%s,%s,%s,%s)",
@@ -916,10 +923,21 @@ class PostgresApiKeyRegistry:
                 row = cursor.fetchone()
             if row is None:
                 raise ApiKeyError("Customer API key was not issued")
+            stage = "serialize_result"
             return IssuedApiKey(row[0], token, row[1], row[2])
-        except ApiKeyError:
+        except ApiKeyError as exc:
+            root = exc.__cause__ or exc
+            reason = exc.args[0] if exc.args and isinstance(exc.args[0], str) else None
+            logger.warning(
+                "customer_api_key_issue_failed stage=%s error_type=%s sqlstate=%s reason=%s",
+                stage, type(root).__name__, getattr(root, "sqlstate", None), reason,
+            )
             raise
         except Exception as exc:
+            logger.warning(
+                "customer_api_key_issue_failed stage=%s error_type=%s sqlstate=%s",
+                stage, type(exc).__name__, getattr(exc, "sqlstate", None),
+            )
             raise ApiKeyError("Customer API key could not be issued") from exc
 
     def customer_revoke_key(self, session_token: str, key_id: uuid.UUID) -> bool:
