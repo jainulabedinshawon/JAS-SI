@@ -186,6 +186,30 @@ class TestTrustedAnchorEnvironmentConfig(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Invalid JAS_SI_ENVIRONMENT"):
                 Settings.from_env()
 
+    def test_valid_github_oauth_config_accepts_standard_client_id(self) -> None:
+        import json
+
+        key = b"0123456789abcdef0123456789abcdef"
+        env = {
+            "JAS_SI_GITHUB_OAUTH_CLIENT_ID": "Iv1.1234567890abcdef",
+            "JAS_SI_GITHUB_OAUTH_CLIENT_SECRET": "gho-client-secret-test-0123456789",
+            "JAS_SI_GITHUB_OAUTH_REDIRECT_URI": "https://jas-si.vercel.app/v1/github/oauth/callback",
+            "JAS_SI_GITHUB_OAUTH_ENCRYPTION_KEYRING": json.dumps({
+                "v1": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+            }),
+            "JAS_SI_GITHUB_OAUTH_ACTIVE_KEY_VERSION": "v1",
+            "JAS_SI_GITHUB_APP_ID": "5818164",
+        }
+        with patch.dict(os.environ, env, clear=True):
+            settings = Settings.from_env()
+
+        self.assertEqual(settings.github_oauth_client_id, "Iv1.1234567890abcdef")
+        self.assertEqual(settings.github_oauth_encryption_keyring, {"v1": key})
+        self.assertEqual(settings.github_oauth_active_key_version, "v1")
+        self.assertEqual(settings.github_app_id, 5818164)
+
+
+
 
 if __name__ == "__main__":
     unittest.main()
