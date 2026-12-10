@@ -47,6 +47,34 @@ def smoke_checks_succeeded(
     complete = len(names) == len(EXPECTED_CHECKS) and set(names) == EXPECTED_CHECKS
     return not execution_error and complete and all(passed for _, passed in checks)
 
+
+def cleanup_privileges_sufficient(status_update: bool, revoked_at_update: bool) -> bool:
+    """Require both key-state columns to be revocable before issuing any test key."""
+    return status_update is True and revoked_at_update is True
+
+
+def verify_cleanup_privileges(dsn: str) -> bool:
+    """Read-only preflight: never create a key unless this DB role can revoke it."""
+    import psycopg
+
+    with psycopg.connect(dsn) as connection, connection.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT
+                has_column_privilege(
+                    current_user, 'public.jas_si_api_keys', 'status', 'UPDATE'
+                ),
+                has_column_privilege(
+                    current_user, 'public.jas_si_api_keys', 'revoked_at', 'UPDATE'
+                )
+            """
+        )
+        row = cursor.fetchone()
+    return bool(
+        row
+        and cleanup_privileges_sufficient(row[0], row[1])
+    )
+
 TENANT_ID = UUID("277b9f5a-160a-44d6-b47f-706decdfda03")
 # Immutable Vercel Preview deployment URL; do not accept this from workflow input.
 API_BASE_URL = "https://jas-7ai3sptdi-jainulabedinshan-3242.vercel.app"
@@ -94,6 +122,18 @@ def main() -> int:
         return 2
     if not run_id.isdigit():
         print("GitHub run identity is invalid.")
+        return 2
+
+    # Check the exact effective DB role before creating anything. This is
+    # deliberately read-only and prevents orphaned active keys when cleanup
+    # privileges are absent.
+    try:
+        if not verify_cleanup_privileges(dsn):
+            print("cleanup_boundary=FAIL; no staging key was issued.")
+            return 2
+    except Exception as exc:
+        print(f"cleanup_preflight_error_type={type(exc).__name__}")
+        print("cleanup_boundary=UNKNOWN; no staging key was issued.")
         return 2
 
     issued = None
