@@ -110,25 +110,32 @@ $result = curl_exec($ch);
 if ($result === false) { throw new RuntimeException(curl_error($ch)); }
 echo $result;
 curl_close($ch);`},
-node: {label:"POST /v1/authorize · Node.js fetch",code:`const baseUrl = process.env.JAS_SI_BASE_URL;
-if (!baseUrl) throw new Error("Set JAS_SI_BASE_URL first.");
+node: {label:"POST /v1/authorize · Node.js fetch",code:`(async () => {
+  const baseUrl = process.env.JAS_SI_BASE_URL;
+  const apiKey = process.env.JAS_SI_API_KEY;
+  if (!baseUrl) throw new Error("Set JAS_SI_BASE_URL first.");
+  if (!apiKey) throw new Error("Set JAS_SI_API_KEY first.");
 
-const response = await fetch(
-  baseUrl.replace(/\\/$/, "") + "/v1/authorize",
-  {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-API-Key": process.env.JAS_SI_API_KEY,
-    },
-    body: JSON.stringify({
-      action_id: "demo-001",
-      action: "read",
-      resource: "jas-si://demo",
-    }),
-  }
-);
-console.log(response.status, await response.json());`}
+  const response = await fetch(
+    baseUrl.replace(/\\/$/, "") + "/v1/authorize",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-API-Key": apiKey,
+      },
+      body: JSON.stringify({
+        action_id: "demo-001",
+        action: "read",
+        resource: "jas-si://demo",
+      }),
+    }
+  );
+  console.log(response.status, await response.json());
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});`}
 };
 const code = document.getElementById("snippet-code");
 const label = document.getElementById("snippet-label");
@@ -140,26 +147,46 @@ document.querySelectorAll("[data-lang]").forEach(tab => tab.addEventListener("cl
 }));
 document.getElementById("copy-snippet").addEventListener("click", async () => {
   const button = document.getElementById("copy-snippet");
+  const originalLabel = button.textContent;
   try {
-    await navigator.clipboard.writeText(code.textContent);
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(code.textContent);
+    } else {
+      const selection = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      const copied = document.execCommand("copy");
+      selection.removeAllRanges();
+      if (!copied) throw new Error("Clipboard copy was blocked");
+    }
     button.textContent = "Copied";
-    setTimeout(() => button.textContent = "Copy code", 1600);
   } catch (_) {
     button.textContent = "Select code to copy";
   }
+  window.setTimeout(() => { button.textContent = originalLabel; }, 1800);
 });
-fetch("/health", {headers: {"Accept":"application/json"}}).then(response => {
-  if (!response.ok) throw new Error("HTTP " + response.status);
-  return response.json();
-}).then(data => {
-  const online = data.status === "ok";
-  document.getElementById("health-value").textContent = online ? "Operational" : "Degraded";
-  document.getElementById("health-detail").textContent = "API enabled: " + (data.api_enabled ? "yes" : "no");
-  document.getElementById("system-status").innerHTML = '<i class="dot"></i><span>' + (online ? "System Operational" : "Service degraded") + '</span>';
+Promise.all([
+  fetch("/health", {headers: {"Accept":"application/json"}, cache:"no-store"}),
+  fetch("/ready", {headers: {"Accept":"application/json"}, cache:"no-store"})
+]).then(async ([healthResponse, readyResponse]) => {
+  const health = healthResponse.ok ? await healthResponse.json() : null;
+  const readiness = await readyResponse.json().catch(() => null);
+  if (!health || health.status !== "ok") throw new Error("Liveness check failed");
+  const apiReady = readyResponse.ok && readiness && readiness.status === "ready";
+  const runtime = readiness && readiness.agent_runtime
+    ? readiness.agent_runtime.replaceAll("_", " ")
+    : "not verified";
+  document.getElementById("health-value").textContent = apiReady ? "API Ready" : "API Live";
+  document.getElementById("health-detail").textContent =
+    "Agent runtime: " + runtime + ". API readiness is separate from runtime readiness.";
+  document.getElementById("system-status").textContent =
+    apiReady ? "API Ready · Runtime " + runtime : "API Live · Readiness unavailable";
 }).catch(() => {
   document.getElementById("health-value").textContent = "Unavailable";
-  document.getElementById("health-detail").textContent = "Health endpoint could not be reached.";
-  document.getElementById("system-status").textContent = "Status unavailable";
+  document.getElementById("health-detail").textContent = "API liveness check could not be reached.";
+  document.getElementById("system-status").textContent = "API status unavailable";
 });
 </script>
 </body>
