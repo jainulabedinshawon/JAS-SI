@@ -38,6 +38,10 @@ class GitHubInstallationClaimStoreError(RuntimeError):
     """A verified Installation ownership claim could not be persisted."""
 
 
+class GitHubInstallationClaimConflictError(GitHubInstallationClaimStoreError):
+    """The Installation is already bound to a different customer identity."""
+
+
 @dataclass(frozen=True)
 class ConsumedGitHubOAuthAttempt:
     attempt_id: uuid.UUID
@@ -172,7 +176,9 @@ class PostgresGitHubInstallationClaimStore:
             return row[0], str(row[1]), int(row[2])
         except GitHubInstallationClaimStoreError:
             raise
-        except Exception:
+        except Exception as exc:
+            if getattr(exc, "sqlstate", None) == "23505":
+                raise GitHubInstallationClaimConflictError("GitHub Installation is already claimed") from None
             raise GitHubInstallationClaimStoreError(
                 "Verified GitHub Installation claim could not be recorded"
             ) from None
