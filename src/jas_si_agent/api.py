@@ -1454,10 +1454,7 @@ def customer_me(request: Request) -> dict:
     return _customer_account_response(account)
 
 
-@app.post(
-    "/v1/customer/logout",
-    dependencies=[Security(customer_session_auth)],
-)
+@app.post("/v1/customer/logout")
 def customer_logout(
     request: Request,
     response: Response,
