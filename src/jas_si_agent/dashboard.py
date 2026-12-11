@@ -65,15 +65,25 @@ main{padding:62px 0 80px}.eyebrow{color:var(--accent);font-size:11px;letter-spac
 <footer class="shell footer"><span>© JAS-SI · Reality-Based Intelligence Architecture</span><span><a class="textlink" href="https://github.com/jainulabedinshawon/JAS-SI">Source</a> · <a class="textlink" href="/docs">API docs</a></span></footer>
 <script>
 const snippets = {
-curl: {label:"POST /v1/authorize · authorization:check",code:`curl "$JAS_SI_BASE_URL/v1/authorize" \\
-  -H "Content-Type: application/json" \\
-  -H "X-API-Key: $JAS_SI_API_KEY" \\
+curl: {label:"POST /v1/authorize · authorization:check",code:`set -eu
+: "${JAS_SI_BASE_URL:?Set JAS_SI_BASE_URL first}"
+: "${JAS_SI_API_KEY:?Set JAS_SI_API_KEY first}"
+curl --fail-with-body --silent --show-error --max-time 20 \
+  "${JAS_SI_BASE_URL%/}/v1/authorize" \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: $JAS_SI_API_KEY" \
   -d '{"action_id":"demo-001","action":"read","resource":"jas-si://demo"}'`},
 python: {label:"POST /v1/authorize · Python standard library",code:`import json
 import os
+import urllib.error
 import urllib.request
 
-url = os.environ["JAS_SI_BASE_URL"].rstrip("/") + "/v1/authorize"
+base_url = os.environ.get("JAS_SI_BASE_URL")
+api_key = os.environ.get("JAS_SI_API_KEY")
+if not base_url or not api_key:
+    raise SystemExit("Set JAS_SI_BASE_URL and JAS_SI_API_KEY first.")
+
+url = base_url.rstrip("/") + "/v1/authorize"
 payload = {
     "action_id": "demo-001",
     "action": "read",
@@ -81,35 +91,55 @@ payload = {
 }
 request = urllib.request.Request(
     url,
-    data=json.dumps(payload).encode(),
+    data=json.dumps(payload).encode("utf-8"),
     headers={
         "Content-Type": "application/json",
-        "X-API-Key": os.environ["JAS_SI_API_KEY"],
+        "X-API-Key": api_key,
     },
     method="POST",
 )
-with urllib.request.urlopen(request, timeout=20) as response:
-    print(response.status, response.read().decode())`},
+try:
+    with urllib.request.urlopen(request, timeout=20) as response:
+        print(response.status, response.read().decode("utf-8"))
+except urllib.error.HTTPError as error:
+    print(error.code, error.read().decode("utf-8"))
+    raise`},
 php: {label:"POST /v1/authorize · PHP cURL",code:`<?php
+$baseUrl = getenv("JAS_SI_BASE_URL");
+$apiKey = getenv("JAS_SI_API_KEY");
+if (!$baseUrl || !$apiKey) {
+    throw new RuntimeException("Set JAS_SI_BASE_URL and JAS_SI_API_KEY first.");
+}
 $payload = [
     "action_id" => "demo-001",
     "action" => "read",
     "resource" => "jas-si://demo",
 ];
-$ch = curl_init(rtrim(getenv("JAS_SI_BASE_URL"), "/") . "/v1/authorize");
+$body = json_encode($payload, JSON_THROW_ON_ERROR);
+$ch = curl_init(rtrim($baseUrl, "/") . "/v1/authorize");
 curl_setopt_array($ch, [
     CURLOPT_POST => true,
     CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_CONNECTTIMEOUT => 5,
+    CURLOPT_TIMEOUT => 20,
     CURLOPT_HTTPHEADER => [
         "Content-Type: application/json",
-        "X-API-Key: " . getenv("JAS_SI_API_KEY"),
+        "X-API-Key: " . $apiKey,
     ],
-    CURLOPT_POSTFIELDS => json_encode($payload),
+    CURLOPT_POSTFIELDS => $body,
 ]);
 $result = curl_exec($ch);
-if ($result === false) { throw new RuntimeException(curl_error($ch)); }
-echo $result;
-curl_close($ch);`},
+if ($result === false) {
+    $error = curl_error($ch);
+    curl_close($ch);
+    throw new RuntimeException($error);
+}
+$status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+curl_close($ch);
+echo $status . " " . $result;
+if ($status >= 400) {
+    exit(1);
+}`},
 node: {label:"POST /v1/authorize · Node.js fetch",code:`(async () => {
   const baseUrl = process.env.JAS_SI_BASE_URL;
   const apiKey = process.env.JAS_SI_API_KEY;
