@@ -66,10 +66,10 @@ main{padding:62px 0 80px}.eyebrow{color:var(--accent);font-size:11px;letter-spac
 <script>
 const snippets = {
 curl: {label:"POST /v1/authorize · authorization:check",code:`set -eu
-: "${JAS_SI_BASE_URL:?Set JAS_SI_BASE_URL first}"
-: "${JAS_SI_API_KEY:?Set JAS_SI_API_KEY first}"
+: "\${JAS_SI_BASE_URL:?Set JAS_SI_BASE_URL first}"
+: "\${JAS_SI_API_KEY:?Set JAS_SI_API_KEY first}"
 curl --fail-with-body --silent --show-error --max-time 20 \
-  "${JAS_SI_BASE_URL%/}/v1/authorize" \
+  "\${JAS_SI_BASE_URL%/}/v1/authorize" \
   -H "Content-Type: application/json" \
   -H "X-API-Key: $JAS_SI_API_KEY" \
   -d '{"action_id":"demo-001","action":"read","resource":"jas-si://demo"}'`},
