@@ -111,7 +111,8 @@ class GitHubOAuthProvider:
             raise GitHubOAuthProviderError("GitHub access token is invalid")
         try:
             with self._client() as client:
-                response = client.delete(
+                response = client.request(
+                    "DELETE",
                     _TOKEN_REVOCATION_ENDPOINT.format(client_id=self._client_id),
                     auth=(self._client_id, self._client_secret),
                     json={"access_token": token.access_token},
