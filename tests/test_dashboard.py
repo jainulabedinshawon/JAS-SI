@@ -46,3 +46,21 @@ class DashboardRouteTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_quickstart_node_sample_does_not_break_page_script(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('const snippets = {', response.text)
+        self.assertIn('node: {label:', response.text)
+        self.assertIn('baseUrl.endsWith("/")', response.text)
+        self.assertNotIn('${process.env.JAS_SI_BASE_URL}', response.text)
+        self.assertIn('navigator.clipboard && window.isSecureContext', response.text)
+        self.assertIn('document.execCommand("copy")', response.text)
+
+    def test_dashboard_distinguishes_api_readiness_from_agent_runtime(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('fetch("/ready"', response.text)
+        self.assertIn('Agent runtime:', response.text)
+        self.assertIn('readiness is separate from runtime readiness', response.text)
