@@ -1,0 +1,37 @@
+import unittest
+
+from fastapi.testclient import TestClient
+
+from jas_si_agent.api import app
+
+
+class CustomerPortalUiTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app)
+
+    def test_portal_masks_one_time_api_key_by_default(self):
+        response = self.client.get("/customer")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('id="new-key-value" type="password"', response.text)
+        self.assertIn('id="toggle-new-key"', response.text)
+        self.assertIn('id="copy-new-key"', response.text)
+        self.assertIn('id="hide-new-key"', response.text)
+
+    def test_portal_clears_one_time_key_and_does_not_persist_it(self):
+        response = self.client.get("/customer")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("function clearNewlyIssuedKey()", response.text)
+        self.assertIn("newlyIssuedApiKey=null", response.text)
+        self.assertIn("5*60*1000", response.text)
+        self.assertNotIn("localStorage", response.text)
+        self.assertNotIn("sessionStorage", response.text)
+
+    def test_portal_confirms_key_revocation_before_request(self):
+        response = self.client.get("/customer")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Revoke this API key?", response.text)
+        self.assertIn("button.disabled=true", response.text)
+
+
+if __name__ == "__main__":
+    unittest.main()
