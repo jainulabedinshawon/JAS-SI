@@ -141,6 +141,7 @@ def build_github_oauth_authorization_request(
         "state": attempt.state,
         "code_challenge": attempt.code_challenge,
         "code_challenge_method": "S256",
+        "scope": "read:org",
     })
     return GitHubOAuthAuthorizationRequest(
         authorization_url=f"{_GITHUB_AUTHORIZE_ENDPOINT}?{query}",
