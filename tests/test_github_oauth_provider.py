@@ -29,6 +29,8 @@ class GitHubOAuthProviderTests(unittest.TestCase):
                 return httpx.Response(200, json={
                     "id": 123456, "login": "jas-user", "name": "JAS User"
                 })
+            if request.method == "DELETE" and request.url.path == "/applications/Iv1.example/token":
+                return httpx.Response(204)
             return httpx.Response(404, json={"message": "not found"})
 
         self.transport = httpx.MockTransport(handler)
@@ -54,6 +56,13 @@ class GitHubOAuthProviderTests(unittest.TestCase):
             self.requests[1].headers["Authorization"],
             "Bearer " + self.access_token,
         )
+
+    def test_user_token_can_be_revoked(self):
+        token = self.provider.exchange_code(code="authorization-code", code_verifier="V" * 43, redirect_uri="https://jas-si.example.test/oauth/callback")
+        self.assertTrue(self.provider.revoke_token(token))
+        request = self.requests[-1]
+        self.assertEqual(request.method, "DELETE")
+        self.assertTrue(request.headers["authorization"].startswith("Basic "))
 
     def test_provider_error_is_rejected_without_exposing_body(self):
         transport = httpx.MockTransport(
