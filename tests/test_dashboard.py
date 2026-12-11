@@ -44,10 +44,6 @@ class DashboardRouteTests(unittest.TestCase):
         self.assertEqual(response.json()["status"], "ok")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_quickstart_node_sample_does_not_break_page_script(self):
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
@@ -64,3 +60,7 @@ if __name__ == "__main__":
         self.assertIn('fetch("/ready"', response.text)
         self.assertIn('Agent runtime:', response.text)
         self.assertIn('readiness is separate from runtime readiness', response.text)
+
+
+if __name__ == "__main__":
+    unittest.main()
