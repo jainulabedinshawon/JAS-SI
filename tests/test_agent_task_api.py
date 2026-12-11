@@ -765,10 +765,10 @@ class TestOpenApiSecurityContracts(TestCase):
             method = "get" if route.endswith("review-queue") else "post"
             operation = schema["paths"][route][method]
             names = {p["name"] for p in operation.get("parameters", [])}
-            if route != "/v1/customer/logout":
-                self.assertIn("X-JAS-SI-CSRF", names)
-            else:
-                self.assertIn("X-JAS-SI-CSRF", names)
+            self.assertIn("X-JAS-SI-CSRF", names)
+            self.assertIn("jassi_customer_csrf", {
+                p["name"] for p in operation.get("parameters", [])
+            })
         review = schema["paths"]["/v1/customer/agent/tasks/{task_id}/review"]["post"]
         self.assertIn(
             "Idempotency-Key",
