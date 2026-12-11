@@ -91,6 +91,23 @@ from jas_si_agent.github_webhooks import (
     parse_verified_github_webhook,
     verify_github_webhook_signature,
 )
+from jas_si_agent.github_oauth_service import (
+    GitHubOAuthService,
+    GitHubOAuthServiceError,
+    GitHubInstallationClaimConflictError,
+    PostgresGitHubOAuthAttemptStore,
+    PostgresGitHubInstallationClaimStore,
+)
+from jas_si_agent.github_oauth_crypto import GitHubOAuthVerifierCipher
+from jas_si_agent.github_oauth_provider import (
+    GitHubOAuthProvider,
+    GitHubOAuthProviderError,
+)
+from jas_si_agent.github_installation_ownership import (
+    GitHubInstallationOwnershipError,
+    GitHubUserInstallationAccessVerifier,
+)
+
 from jas_si_agent.github_webhook_inbox import (
     GitHubWebhookInboxError,
     PostgresGitHubWebhookInbox,
@@ -1104,6 +1121,15 @@ class CustomerTokenRequest(BaseModel):
     token: str = Field(min_length=32, max_length=128)
 
 
+class GitHubOAuthStartRequest(BaseModel):
+    installation_id: int = Field(gt=0)
+
+
+class GitHubOAuthCallbackRequest(BaseModel):
+    state: str = Field(min_length=32, max_length=128)
+    code: str = Field(min_length=1, max_length=512)
+
+
 class CustomerApiKeyCreateRequest(BaseModel):
     key_name: str = Field(min_length=1, max_length=120)
     scopes: list[str] = Field(min_length=1, max_length=6)
@@ -1403,6 +1429,226 @@ def customer_create_session(
         account_id=str(session.account.account_id),
     )
     return _customer_account_response(session.account)
+
+
+def _require_github_oauth_preview() -> None:
+    """Keep customer GitHub OAuth disabled outside Preview and isolated tests."""
+    if settings.environment not in {"preview", "test"}:
+        raise HTTPException(status_code=404, detail="Not found")
+
+
+def _get_github_oauth_components(request: Request):
+    """Build OAuth components only from complete server-side configuration."""
+    if not all((
+        settings.customer_database_url,
+        settings.customer_token_pepper,
+        settings.github_oauth_client_id,
+        settings.github_oauth_client_secret,
+        settings.github_oauth_redirect_uri,
+        settings.github_oauth_encryption_keyring,
+        settings.github_oauth_active_key_version,
+        settings.github_app_id,
+    )):
+        raise HTTPException(status_code=503, detail="GitHub OAuth is not configured")
+    try:
+        service = getattr(request.app.state, "github_oauth_service", None)
+        if service is None:
+            store = PostgresGitHubOAuthAttemptStore(
+                settings.customer_database_url, settings.customer_token_pepper
+            )
+            cipher = GitHubOAuthVerifierCipher(
+                keys=settings.github_oauth_encryption_keyring,
+                active_key_version=settings.github_oauth_active_key_version,
+            )
+            service = GitHubOAuthService(
+                store=store, cipher=cipher,
+                client_id=settings.github_oauth_client_id,
+                redirect_uri=settings.github_oauth_redirect_uri,
+            )
+        provider = getattr(request.app.state, "github_oauth_provider", None)
+        if provider is None:
+            provider = GitHubOAuthProvider(
+                client_id=settings.github_oauth_client_id,
+                client_secret=settings.github_oauth_client_secret,
+            )
+        verifier = getattr(request.app.state, "github_installation_ownership_verifier", None)
+        if verifier is None:
+            verifier = GitHubUserInstallationAccessVerifier(
+                expected_app_id=settings.github_app_id
+            )
+        return service, provider, verifier
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=503, detail="GitHub OAuth service is unavailable") from None
+
+
+@app.post("/v1/customer/github/oauth/start")
+def customer_github_oauth_start(
+    payload: GitHubOAuthStartRequest, request: Request, response: Response
+) -> dict:
+    """Begin OAuth only from an authenticated, CSRF-protected customer session."""
+    _require_github_oauth_preview()
+    account = _require_customer_session(request)
+    _require_customer_csrf(request)
+    session_token = request.cookies.get("jassi_customer_session") or ""
+    service, _, _ = _get_github_oauth_components(request)
+    try:
+        authorization_url = service.begin(
+            session_token=session_token, account=account,
+            installation_id=payload.installation_id,
+        )
+        from urllib.parse import parse_qs, urlsplit
+        states = parse_qs(urlsplit(authorization_url).query, strict_parsing=True).get("state", [])
+        if len(states) != 1 or not states[0]:
+            raise GitHubOAuthServiceError("OAuth state was not generated")
+    except (GitHubOAuthServiceError, ValueError):
+        raise HTTPException(status_code=503, detail="GitHub OAuth could not be started") from None
+    secure = settings.environment in {"preview", "production"}
+    response.set_cookie(
+        "jassi_github_oauth_state", states[0], max_age=300,
+        httponly=True, secure=secure, samesite="lax",
+        path="/v1/github/oauth/callback",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    return {"authorization_url": authorization_url, "expires_in": 300}
+
+
+@app.get("/v1/github/oauth/callback", response_class=HTMLResponse, include_in_schema=False)
+def github_oauth_callback_page(request: Request) -> HTMLResponse:
+    """Same-origin handoff: Lax state cookie on GET, Strict session on POST."""
+    _require_github_oauth_preview()
+    from urllib.parse import parse_qs
+    query = parse_qs(request.url.query, keep_blank_values=True)
+    states, codes = query.get("state", []), query.get("code", [])
+    state_cookie = request.cookies.get("jassi_github_oauth_state")
+    if (
+        query.get("error") or len(states) != 1 or len(codes) != 1
+        or not states[0] or not codes[0] or not state_cookie
+        or not hmac.compare_digest(states[0], state_cookie)
+    ):
+        response = HTMLResponse(
+            "<!doctype html><html><body><h1>GitHub connection could not be verified</h1></body></html>",
+            status_code=400,
+        )
+    else:
+        nonce = secrets.token_urlsafe(18)
+        html = """<!doctype html><html><head><meta charset="utf-8">
+<meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width">
+<title>Connecting GitHub — JAS-SI</title></head><body>
+<p id="status">Verifying your GitHub connection…</p>
+<script nonce="__NONCE__">
+(async()=>{
+ const q=new URLSearchParams(location.search);
+ const one=k=>{const a=q.getAll(k);return a.length===1?a[0]:null};
+ const state=one("state"),code=one("code");
+ history.replaceState(null,"",location.pathname);
+ const csrf=(()=>{const m=document.cookie.match(/(?:^|; )jassi_customer_csrf=([^;]+)/);return m?decodeURIComponent(m[1]):""})();
+ if(!state||!code||!csrf){document.getElementById("status").textContent="Invalid callback. Return to JAS-SI and try again.";return;}
+ try{
+  const r=await fetch("/v1/github/oauth/callback/complete",{method:"POST",credentials:"same-origin",
+   headers:{"Content-Type":"application/json","X-JAS-SI-CSRF":csrf},
+   body:JSON.stringify({state,code})});
+  const data=await r.json();
+  document.getElementById("status").textContent=r.ok
+   ?"GitHub ownership proof verified. A pending Installation claim was recorded; activation still requires reconciliation."
+   :(data.detail||"GitHub connection could not be verified.");
+ }catch(_){document.getElementById("status").textContent="GitHub connection could not be verified.";}
+})();
+</script></body></html>""".replace("__NONCE__", nonce)
+        response = HTMLResponse(html)
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Content-Security-Policy"] = (
+        f"default-src 'none'; script-src 'nonce-{nonce}'; connect-src 'self'; "
+        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    ) if response.status_code == 200 else "default-src 'none'; frame-ancestors 'none'"
+    return response
+
+
+def _github_oauth_callback_response(content: dict, *, status_code: int = 200) -> JSONResponse:
+    """Return a callback response that always clears the one-time state cookie."""
+    response = JSONResponse(content=content, status_code=status_code,
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache"})
+    response.delete_cookie("jassi_github_oauth_state",
+        path="/v1/github/oauth/callback", httponly=True,
+        secure=settings.environment in {"preview", "production"}, samesite="lax")
+    return response
+
+
+@app.post("/v1/github/oauth/callback/complete")
+def github_oauth_callback_complete(
+    payload: GitHubOAuthCallbackRequest, request: Request
+) -> JSONResponse:
+    """Complete callback and clear state on every handled outcome."""
+    try:
+        _require_github_oauth_preview()
+        _require_customer_csrf(request)
+        account = _require_customer_session(request)
+        state_cookie = request.cookies.get("jassi_github_oauth_state")
+        if not state_cookie or not hmac.compare_digest(state_cookie, payload.state):
+            raise HTTPException(status_code=400, detail="GitHub OAuth callback is invalid")
+        session_token = request.cookies.get("jassi_customer_session") or ""
+        service, provider, verifier = _get_github_oauth_components(request)
+    except HTTPException as exc:
+        return _github_oauth_callback_response({"detail": exc.detail}, status_code=exc.status_code)
+
+    token = None
+    token_revoked = False
+    result = None
+    failure_status = None
+    failure_detail = None
+    try:
+        consumed = service.consume_callback(session_token=session_token, state=payload.state,
+            authorization_code=payload.code)
+        if consumed.tenant_id != account.tenant_id or consumed.account_id != account.account_id:
+            raise GitHubOAuthServiceError("OAuth customer identity binding mismatch")
+        token = provider.exchange_code(code=payload.code, code_verifier=consumed.code_verifier,
+            redirect_uri=settings.github_oauth_redirect_uri)
+        github_user = provider.authenticated_user(token)
+        proof = verifier.verify(user_access_token=token.access_token,
+            installation_id=consumed.installation_id)
+        if (proof.user.user_id != github_user.github_user_id
+            or proof.user.login.casefold() != github_user.login.casefold()):
+            raise GitHubInstallationOwnershipError("GitHub user identity mismatch")
+        claim_store = getattr(request.app.state, "github_installation_claim_store", None)
+        if claim_store is None:
+            claim_store = PostgresGitHubInstallationClaimStore(
+                settings.customer_database_url, settings.customer_token_pepper)
+        claim_id, claim_status, claimed_installation_id = claim_store.record(
+            session_token=session_token, proof=proof)
+        if claimed_installation_id != proof.installation_id:
+            raise GitHubOAuthServiceError("Persisted Installation claim identity mismatch")
+        result = {
+            "status": "ownership_proof_verified_pending_reconciliation",
+            "github_user": {"id": github_user.github_user_id, "login": github_user.login},
+            "installation": {"installation_id": proof.installation_id, "app_id": proof.app_id,
+                "account_id": proof.account_id, "account_login": proof.account_login,
+                "account_type": proof.account_type},
+            "reconciliation_required": True, "claim_id": str(claim_id),
+            "persistence": "recorded", "claim_status": claim_status, "activation": "not_performed"}
+    except GitHubInstallationClaimConflictError:
+        failure_status, failure_detail = 409, "GitHub Installation is already claimed by another customer"
+    except (GitHubOAuthServiceError, GitHubOAuthProviderError, GitHubInstallationOwnershipError):
+        failure_status, failure_detail = 400, "GitHub ownership could not be verified"
+    except Exception:
+        failure_status, failure_detail = 503, "GitHub ownership verification is unavailable"
+    finally:
+        if token is not None:
+            try:
+                token_revoked = provider.revoke_token(token) is True
+            except Exception:
+                token_revoked = False
+
+    if token is not None and not token_revoked:
+        return _github_oauth_callback_response(
+            {"detail": "GitHub authorization could not be securely finalized"}, status_code=503)
+    if failure_status is not None:
+        return _github_oauth_callback_response({"detail": failure_detail}, status_code=failure_status)
+    return _github_oauth_callback_response(result or {"detail": "GitHub ownership could not be verified"})
 
 
 @app.get("/v1/customer/me")

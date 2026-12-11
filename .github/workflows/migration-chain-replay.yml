@@ -16,13 +16,14 @@ on:
       - main
       - feat/customer-identity-onboarding-v1
       - fix/tenant-suspension-locking-after-onboarding-fix
+      - feat/mainline-github-oauth-pkce-integration-v1
     paths:
       - "src/jas_si_agent/migrations/**"
       - ".github/workflows/migration-chain-replay.yml"
       - "tests/test_customer_identity_postgres_integration.py"
       - "tests/test_neon_managed_grantor_role_boundary.py"
       - "tests/test_agent_task_gate_generations_postgres_integration.py"
-
+      - "tests/test_github_oauth_attempt_postgres_integration.py"
 permissions:
   contents: read
 
@@ -140,6 +141,8 @@ jobs:
               "20261201_github_installation_binding.sql",
               "20261202_github_webhook_inbox.sql",
               "20261203_api_key_provisioner_rls_policies.sql",
+              "20261204_github_oauth_attempt_store.sql",
+              "20261206_github_installation_claims.sql",
               "20261204_api_key_provisioner_role_acl_reassert.sql",
               "20261201b_api_key_provisioner_tenant_column_acl_reassert.sql",
               "20261130a_general_runtime_default_acl_boundary.sql",
@@ -191,6 +194,15 @@ jobs:
               # while neondb_owner owns the public schema and runs migrations.
               # RESET ROLE inside migrations must return to neondb_owner.
               cur.execute("ALTER ROLE cloud_admin LOGIN SUPERUSER CREATEDB CREATEROLE INHERIT BYPASSRLS")
+              # Dedicated least-privilege identity used by OAuth SQL integration tests.
+              cur.execute("""
+                  CREATE ROLE jas_si_customer_runtime_test LOGIN NOSUPERUSER
+                  NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT
+              """)
+              cur.execute("""
+                  GRANT jas_si_customer_runtime TO jas_si_customer_runtime_test
+                  WITH ADMIN FALSE, INHERIT FALSE, SET TRUE
+              """)
               cur.execute("ALTER DATABASE jas_si_migration_replay OWNER TO neondb_owner")
               cur.execute("ALTER SCHEMA public OWNER TO neondb_owner")
               cur.execute("SET SESSION AUTHORIZATION cloud_admin")
@@ -1205,6 +1217,9 @@ jobs:
       - name: Verify GitHub webhook inbox identity and state machine
         run: |
           python tests/test_github_webhook_inbox_postgres_integration.py
+      - name: Verify GitHub OAuth attempts and pending Installation claims
+        run: |
+          python tests/test_github_oauth_attempt_postgres_integration.py
       - name: Verify append-only Agent gate generations
         run: |
           python tests/test_agent_task_gate_generations_postgres_integration.py

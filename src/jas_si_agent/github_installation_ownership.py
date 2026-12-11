@@ -198,6 +198,28 @@ class GitHubUserInstallationAccessVerifier:
                 raise GitHubInstallationOwnershipError(
                     "GitHub Installation account type is invalid"
                 )
+            if account_type == "Organization":
+                membership_response = client.get(
+                    f"{_GITHUB_API}/user/memberships/orgs/{self._validated_login(account.get('login'))}",
+                    headers=headers,
+                )
+                if membership_response.status_code != 200:
+                    raise GitHubInstallationOwnershipError(
+                        "GitHub Organization administrator role could not be verified"
+                    )
+                membership = membership_response.json()
+                if (
+                    not isinstance(membership, dict)
+                    or membership.get("state") != "active"
+                    or membership.get("role") != "admin"
+                ):
+                    raise GitHubInstallationOwnershipError(
+                        "Authenticated GitHub user is not an active Organization administrator"
+                    )
+            elif self._positive_id(account.get("id")) != user.user_id:
+                raise GitHubInstallationOwnershipError(
+                    "Personal Installation does not belong to the authenticated GitHub user"
+                )
             return GitHubInstallationOwnershipProof(
                 user=user,
                 installation_id=candidate_id,
