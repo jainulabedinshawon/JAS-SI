@@ -1458,10 +1458,10 @@ def customer_me(request: Request) -> dict:
 def customer_logout(
     request: Request,
     response: Response,
+    session_token: Optional[str] = Cookie(default=None, alias="jassi_customer_session"),
     csrf_cookie: Optional[str] = Cookie(default=None, alias="jassi_customer_csrf"),
     csrf_header: Optional[str] = Header(default=None, alias="X-JAS-SI-CSRF"),
 ) -> dict:
-    session_token = request.cookies.get("jassi_customer_session")
     if not csrf_cookie or not csrf_header or not hmac.compare_digest(csrf_cookie, csrf_header):
         raise HTTPException(status_code=403, detail="CSRF validation failed")
     if session_token:
