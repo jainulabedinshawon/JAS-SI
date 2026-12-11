@@ -258,5 +258,46 @@ class TestGitHubInstallationOwnership(unittest.TestCase):
         with self.assertRaises(GitHubInstallationOwnershipError):
             verifier.verify(user_access_token="user-token", installation_id=183349938)
 
+
+    def test_rejects_unverifiable_organization_membership_responses(self):
+        membership_responses = (
+            httpx.Response(403, json={"message": "forbidden"}),
+            httpx.Response(404, json={"message": "not found"}),
+            httpx.Response(503, json={"message": "upstream unavailable"}),
+            httpx.Response(200, text="not-json"),
+            httpx.Response(200, json={"state": "pending", "role": "admin"}),
+            httpx.Response(200, json={"state": "active", "role": "member"}),
+        )
+        for membership_response in membership_responses:
+            with self.subTest(status=membership_response.status_code):
+                def handler(request):
+                    if request.url.path == "/user":
+                        return httpx.Response(200, json={"id": 42, "login": "octocat"})
+                    if request.url.path == "/user/installations":
+                        return httpx.Response(200, json={
+                            "total_count": 1,
+                            "installations": [{
+                                "id": 183349938,
+                                "app_id": APP_ID,
+                                "account": {
+                                    "id": 99, "login": "octo-org",
+                                    "type": "Organization",
+                                },
+                            }],
+                        })
+                    if request.url.path == "/user/memberships/orgs/octo-org":
+                        return membership_response
+                    return httpx.Response(404)
+
+                verifier = GitHubUserInstallationAccessVerifier(
+                    expected_app_id=APP_ID, http_client=_client(handler)
+                )
+                with self.assertRaises(GitHubInstallationOwnershipError):
+                    verifier.verify(
+                        user_access_token="user-token",
+                        installation_id=183349938,
+                    )
+
+
 if __name__ == "__main__":
     unittest.main()
