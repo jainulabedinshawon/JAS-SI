@@ -250,6 +250,42 @@ class GitHubOAuthApiTests(unittest.TestCase):
         self.assertIn("jassi_github_oauth_state=", response.headers.get("set-cookie", ""))
         self.assertIn("max-age=0", response.headers.get("set-cookie", "").lower())
 
+    def test_callback_token_revocation_failure_overrides_ownership_failure(self):
+        class FailingRevokeProvider(FakeProvider):
+            def revoke_token(self, token):
+                self.revoked.append(token.access_token)
+                raise RuntimeError("token revocation unavailable")
+
+        class FailingOwnershipVerifier:
+            def verify(self, *, user_access_token, installation_id):
+                raise api.GitHubInstallationOwnershipError("ownership could not be verified")
+
+        api.app.state.github_oauth_provider = FailingRevokeProvider()
+        api.app.state.github_installation_ownership_verifier = FailingOwnershipVerifier()
+        started = self.client.post(
+            "/v1/customer/github/oauth/start",
+            headers={"X-JAS-SI-CSRF": "C" * 43},
+            json={"installation_id": 98765},
+        )
+        self.assertEqual(started.status_code, 200, started.text)
+        page = self.client.get(
+            "/v1/github/oauth/callback?state=" + "A" * 43
+            + "&code=github-authorization-code"
+        )
+        self.assertEqual(page.status_code, 200, page.text)
+        response = self.client.post(
+            "/v1/github/oauth/callback/complete",
+            headers={"X-JAS-SI-CSRF": "C" * 43},
+            json={"state": "A" * 43, "code": "github-authorization-code"},
+        )
+        self.assertEqual(response.status_code, 503, response.text)
+        self.assertEqual(
+            api.app.state.github_oauth_provider.revoked, ["gho_" + "T" * 36]
+        )
+        cookie = response.headers.get("set-cookie", "").lower()
+        self.assertIn("jassi_github_oauth_state=", cookie)
+        self.assertIn("max-age=0", cookie)
+
     def test_callback_complete_rejects_wrong_state_cookie(self):
         response = self.client.post(
             "/v1/github/oauth/callback/complete",
