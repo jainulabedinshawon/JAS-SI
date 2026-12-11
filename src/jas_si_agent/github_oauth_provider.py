@@ -15,8 +15,9 @@ import httpx
 
 _TOKEN_ENDPOINT = "https://github.com/login/oauth/access_token"
 _USER_ENDPOINT = "https://api.github.com/user"
+_TOKEN_REVOCATION_ENDPOINT = "https://api.github.com/applications/{client_id}/token"
 _TOKEN_RE = re.compile(r"^[A-Za-z0-9_]{20,512}$")
-_LOGIN_RE = re.compile(r"^[A-Za-z0-9-]{1,39}$")
+_LOGIN_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")
 
 
 class GitHubOAuthProviderError(ValueError):
@@ -103,6 +104,22 @@ class GitHubOAuthProvider:
         ):
             raise GitHubOAuthProviderError("GitHub token response is invalid")
         return _GitHubOAuthToken(access_token=token)
+
+    def revoke_token(self, token: _GitHubOAuthToken) -> bool:
+        """Revoke the short-lived user token after its identity proof is checked."""
+        if not isinstance(token, _GitHubOAuthToken) or not _TOKEN_RE.fullmatch(token.access_token):
+            raise GitHubOAuthProviderError("GitHub access token is invalid")
+        try:
+            with self._client() as client:
+                response = client.delete(
+                    _TOKEN_REVOCATION_ENDPOINT.format(client_id=self._client_id),
+                    auth=(self._client_id, self._client_secret),
+                    json={"access_token": token.access_token},
+                    headers={"X-GitHub-Api-Version": "2022-11-28"})
+                response.raise_for_status()
+            return response.status_code in {200, 204}
+        except httpx.HTTPError:
+            raise GitHubOAuthProviderError("GitHub user token revocation failed") from None
 
     def authenticated_user(self, token: _GitHubOAuthToken) -> GitHubAuthenticatedUser:
         if not isinstance(token, _GitHubOAuthToken) or not _TOKEN_RE.fullmatch(token.access_token):
