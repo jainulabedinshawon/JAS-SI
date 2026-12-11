@@ -11,7 +11,6 @@ on:
       - "tests/test_customer_identity_postgres_integration.py"
       - "tests/test_neon_managed_grantor_role_boundary.py"
       - "tests/test_agent_task_gate_generations_postgres_integration.py"
-      - "tests/test_github_oauth_attempt_postgres_integration.py"
   pull_request:
     branches:
       - main
@@ -24,7 +23,6 @@ on:
       - "tests/test_customer_identity_postgres_integration.py"
       - "tests/test_neon_managed_grantor_role_boundary.py"
       - "tests/test_agent_task_gate_generations_postgres_integration.py"
-
       - "tests/test_github_oauth_attempt_postgres_integration.py"
 permissions:
   contents: read
