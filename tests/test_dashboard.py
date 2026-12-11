@@ -61,6 +61,16 @@ class DashboardRouteTests(unittest.TestCase):
         self.assertIn('Agent runtime:', response.text)
         self.assertIn('readiness is separate from runtime readiness', response.text)
 
+    def test_quickstart_examples_validate_credentials_and_report_http_errors(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Set JAS_SI_BASE_URL first", response.text)
+        self.assertIn("Set JAS_SI_API_KEY first", response.text)
+        self.assertIn("--fail-with-body", response.text)
+        self.assertIn("urllib.error.HTTPError", response.text)
+        self.assertIn("CURLOPT_TIMEOUT => 20", response.text)
+        self.assertIn("CURLINFO_RESPONSE_CODE", response.text)
+
 
 if __name__ == "__main__":
     unittest.main()
