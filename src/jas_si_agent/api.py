@@ -1643,11 +1643,11 @@ def github_oauth_callback_complete(
             except Exception:
                 token_revoked = False
 
-    if failure_status is not None:
-        return _github_oauth_callback_response({"detail": failure_detail}, status_code=failure_status)
     if token is not None and not token_revoked:
         return _github_oauth_callback_response(
             {"detail": "GitHub authorization could not be securely finalized"}, status_code=503)
+    if failure_status is not None:
+        return _github_oauth_callback_response({"detail": failure_detail}, status_code=failure_status)
     return _github_oauth_callback_response(result or {"detail": "GitHub ownership could not be verified"})
 
 
