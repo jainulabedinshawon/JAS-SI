@@ -283,8 +283,16 @@ async function loadApiKeys(){
    if(key.status==='active'){
     const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent='Revoke';
     button.addEventListener('click',async()=>{
-     try{await request('/v1/customer/api-keys/'+encodeURIComponent(key.key_id)+'/revoke',{});await loadApiKeys()}
-     catch(error){notice.textContent=error.message}
+     if(!window.confirm('Revoke this API key? Any integration using it will stop authenticating.'))return;
+     button.disabled=true;
+     try{
+      await request('/v1/customer/api-keys/'+encodeURIComponent(key.key_id)+'/revoke',{});
+      notice.textContent='API key revoked.';
+      await loadApiKeys();
+     }catch(error){
+      notice.textContent=error.message;
+      button.disabled=false;
+     }
     });
     item.appendChild(button);
    }
