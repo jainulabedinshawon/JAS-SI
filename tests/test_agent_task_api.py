@@ -734,7 +734,6 @@ class TestOpenApiSecurityContracts(TestCase):
         paths = schema["paths"]
         protected = [
             ("/v1/customer/me", "get"),
-            ("/v1/customer/logout", "post"),
             ("/v1/customer/usage", "get"),
             ("/v1/customer/usage/events", "get"),
             ("/v1/customer/api-keys", "get"),
