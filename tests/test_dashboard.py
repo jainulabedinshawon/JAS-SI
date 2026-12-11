@@ -60,6 +60,9 @@ class DashboardRouteTests(unittest.TestCase):
         self.assertIn('fetch("/ready"', response.text)
         self.assertIn('Agent runtime:', response.text)
         self.assertIn('readiness is separate from runtime readiness', response.text)
+        self.assertIn(').catch(() => null)', response.text)
+        self.assertIn('Runtime readiness unavailable', response.text)
+        self.assertIn('runtime remains not verified', response.text)
 
     def test_quickstart_examples_validate_credentials_and_report_http_errors(self):
         response = self.client.get("/")
