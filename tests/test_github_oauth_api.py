@@ -52,6 +52,9 @@ class FakeOAuthService:
 
 
 class FakeProvider:
+    def __init__(self):
+        self.revoked = []
+
     def exchange_code(self, *, code, code_verifier, redirect_uri):
         assert code == "github-authorization-code"
         assert code_verifier == "V" * 43
@@ -60,6 +63,10 @@ class FakeProvider:
 
     def authenticated_user(self, token):
         return SimpleNamespace(github_user_id=12345, login="jas-user")
+
+    def revoke_token(self, token):
+        self.revoked.append(token.access_token)
+        return True
 
 
 class FakeInstallationClaimStore:
@@ -227,9 +234,21 @@ class GitHubOAuthApiTests(unittest.TestCase):
             api.app.state.github_installation_claim_store.recorded.installation_id, 98765
         )
         self.assertEqual(body["activation"], "not_performed")
+        self.assertEqual(api.app.state.github_oauth_provider.revoked, ["gho_" + "T" * 36])
         self.assertEqual(body["github_user"]["login"], "jas-user")
         self.assertEqual(body["installation"]["installation_id"], 98765)
         self.assertIn("jassi_github_oauth_state=", response.headers.get("set-cookie", ""))
+
+    def test_callback_provider_failure_still_clears_state_cookie(self):
+        class FailingProvider(FakeProvider):
+            def exchange_code(self, **kwargs):
+                raise api.GitHubOAuthProviderError("provider failed")
+        api.app.state.github_oauth_provider = FailingProvider()
+        self.client.cookies.set("jassi_github_oauth_state", "A" * 43, path="/v1/github/oauth/callback")
+        response = self.client.post("/v1/github/oauth/callback/complete", headers={"X-JAS-SI-CSRF":"C"*43}, json={"state":"A"*43,"code":"github-authorization-code"})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("jassi_github_oauth_state=", response.headers.get("set-cookie", ""))
+        self.assertIn("max-age=0", response.headers.get("set-cookie", "").lower())
 
     def test_callback_complete_rejects_wrong_state_cookie(self):
         response = self.client.post(
