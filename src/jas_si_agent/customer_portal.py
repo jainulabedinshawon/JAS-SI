@@ -57,8 +57,9 @@ button.secondary{background:#e8edf5;color:#182b4a}#notice{padding:12px;border-ra
 </form>
 <div id="new-key-panel" hidden>
 <p id="new-key" role="status" aria-live="polite">A new API key is shown once. Copy it and store it securely.</p>
-<input id="new-key-value" type="text" readonly autocomplete="off" spellcheck="false" aria-label="New API key">
+<input id="new-key-value" type="password" readonly autocomplete="off" spellcheck="false" aria-label="New API key">
 <button id="copy-new-key" type="button">Copy API key</button>
+<button id="toggle-new-key" class="secondary" type="button" aria-pressed="false">Show key</button>
 <button id="hide-new-key" class="secondary" type="button">Hide key</button>
 </div>
 <ul id="key-list"></ul>
@@ -237,8 +238,19 @@ function clearNewlyIssuedKey(){
  newlyIssuedApiKey=null;
  if(newlyIssuedKeyTimer!==null){clearTimeout(newlyIssuedKeyTimer);newlyIssuedKeyTimer=null}
  document.getElementById('new-key-value').value='';
+ document.getElementById('new-key-value').type='password';
+ const toggle=document.getElementById('toggle-new-key');
+ toggle.textContent='Show key';toggle.setAttribute('aria-pressed','false');
  document.getElementById('new-key-panel').hidden=true;
 }
+document.getElementById('toggle-new-key').addEventListener('click',()=>{
+ const field=document.getElementById('new-key-value');
+ const visible=field.type==='text';
+ field.type=visible?'password':'text';
+ const button=document.getElementById('toggle-new-key');
+ button.textContent=visible?'Show key':'Hide key';
+ button.setAttribute('aria-pressed',String(!visible));
+});
 document.getElementById('copy-new-key').addEventListener('click',async()=>{
  if(!newlyIssuedApiKey)return;
  const button=document.getElementById('copy-new-key');
@@ -247,8 +259,11 @@ document.getElementById('copy-new-key').addEventListener('click',async()=>{
    await navigator.clipboard.writeText(newlyIssuedApiKey);
   }else{
    const field=document.getElementById('new-key-value');
-   field.focus();field.select();
-   if(!document.execCommand('copy'))throw new Error('Clipboard copy was blocked');
+   const previousType=field.type;
+   field.type='text';field.focus();field.select();
+   const copied=document.execCommand('copy');
+   field.type=previousType;field.setSelectionRange(0,0);
+   if(!copied)throw new Error('Clipboard copy was blocked');
   }
   button.textContent='Copied';
  }catch(_){button.textContent='Select and copy the key'}
@@ -304,6 +319,9 @@ document.getElementById('create-key').addEventListener('submit',async event=>{
   newlyIssuedApiKey=data.token;
   document.getElementById('new-key').textContent='This key is displayed once. Copy it and store it securely.';
   document.getElementById('new-key-value').value=newlyIssuedApiKey;
+  document.getElementById('new-key-value').type='password';
+  document.getElementById('toggle-new-key').textContent='Show key';
+  document.getElementById('toggle-new-key').setAttribute('aria-pressed','false');
   document.getElementById('new-key-panel').hidden=false;
   newlyIssuedKeyTimer=window.setTimeout(clearNewlyIssuedKey,5*60*1000);
   document.getElementById('copy-new-key').textContent='Copy API key';
