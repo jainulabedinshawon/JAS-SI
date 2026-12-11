@@ -159,10 +159,14 @@ REVOKE CREATE ON SCHEMA public FROM jas_si_customer_identity_owner;
 DO $assert$
 DECLARE v_name text;
 BEGIN
-    IF EXISTS (
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_class c
+         WHERE c.oid='public.jas_si_github_oauth_attempts'::regclass
+           AND c.relrowsecurity AND c.relforcerowsecurity
+    ) OR EXISTS (
         SELECT 1
-          FROM (VALUES ('jas_si_customer_runtime'),('jas_si_agent_worker'),
-                       ('jas_si_agent_verifier')) AS role_name(name)
+          FROM (VALUES ('jas_si_customer_runtime'),('jas_si_provisioner'),
+                       ('jas_si_agent_worker'),('jas_si_agent_verifier')) AS role_name(name)
           CROSS JOIN (VALUES ('SELECT'),('INSERT'),('UPDATE'),('DELETE'),
                              ('TRUNCATE'),('REFERENCES'),('TRIGGER')) AS privilege(name)
          WHERE pg_catalog.has_table_privilege(
