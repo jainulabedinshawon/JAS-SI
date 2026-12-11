@@ -117,7 +117,7 @@ node: {label:"POST /v1/authorize · Node.js fetch",code:`(async () => {
   if (!apiKey) throw new Error("Set JAS_SI_API_KEY first.");
 
   const response = await fetch(
-    baseUrl.replace(/\\/$/, "") + "/v1/authorize",
+    (baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl) + "/v1/authorize",
     {
       method: "POST",
       headers: {
