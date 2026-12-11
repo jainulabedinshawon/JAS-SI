@@ -110,8 +110,11 @@ $result = curl_exec($ch);
 if ($result === false) { throw new RuntimeException(curl_error($ch)); }
 echo $result;
 curl_close($ch);`},
-node: {label:"POST /v1/authorize · Node.js fetch",code:`const response = await fetch(
-  `${process.env.JAS_SI_BASE_URL}/v1/authorize`,
+node: {label:"POST /v1/authorize · Node.js fetch",code:`const baseUrl = process.env.JAS_SI_BASE_URL;
+if (!baseUrl) throw new Error("Set JAS_SI_BASE_URL first.");
+
+const response = await fetch(
+  baseUrl.replace(/\\/$/, "") + "/v1/authorize",
   {
     method: "POST",
     headers: {
