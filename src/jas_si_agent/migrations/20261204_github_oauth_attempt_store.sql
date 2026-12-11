@@ -51,6 +51,14 @@ CREATE TABLE IF NOT EXISTS public.jas_si_github_oauth_attempts (
 CREATE INDEX IF NOT EXISTS jas_si_github_oauth_attempts_expiry_idx
     ON public.jas_si_github_oauth_attempts(expires_at)
     WHERE consumed_at IS NULL;
+ALTER TABLE public.jas_si_github_oauth_attempts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.jas_si_github_oauth_attempts FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS jas_si_github_oauth_attempts_owner_all
+    ON public.jas_si_github_oauth_attempts;
+CREATE POLICY jas_si_github_oauth_attempts_owner_all
+    ON public.jas_si_github_oauth_attempts
+    FOR ALL TO jas_si_customer_identity_owner USING (true) WITH CHECK (true);
+
 
 REVOKE ALL ON public.jas_si_github_oauth_attempts FROM PUBLIC, jas_si_customer_runtime,
     jas_si_runtime, jas_si_provisioner, jas_si_agent_worker, jas_si_agent_verifier;
