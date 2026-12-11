@@ -198,21 +198,30 @@ document.getElementById("copy-snippet").addEventListener("click", async () => {
   window.setTimeout(() => { button.textContent = originalLabel; }, 1800);
 });
 Promise.all([
-  fetch("/health", {headers: {"Accept":"application/json"}, cache:"no-store"}),
-  fetch("/ready", {headers: {"Accept":"application/json"}, cache:"no-store"})
+  fetch("/health", {headers: {"Accept":"application/json"}, cache:"no-store"}).catch(() => null),
+  fetch("/ready", {headers: {"Accept":"application/json"}, cache:"no-store"}).catch(() => null)
 ]).then(async ([healthResponse, readyResponse]) => {
-  const health = healthResponse.ok ? await healthResponse.json() : null;
-  const readiness = await readyResponse.json().catch(() => null);
+  let health = null;
+  let readiness = null;
+  if (healthResponse && healthResponse.ok) {
+    health = await healthResponse.json().catch(() => null);
+  }
+  if (readyResponse && readyResponse.ok) {
+    readiness = await readyResponse.json().catch(() => null);
+  }
   if (!health || health.status !== "ok") throw new Error("Liveness check failed");
-  const apiReady = readyResponse.ok && readiness && readiness.status === "ready";
+
+  const apiReady = Boolean(readiness && readiness.status === "ready");
   const runtime = readiness && readiness.agent_runtime
-    ? readiness.agent_runtime.replaceAll("_", " ")
+    ? readiness.agent_runtime.replace(/_/g, " ")
     : "not verified";
+  const runtimeDetail = readiness
+    ? "Agent runtime: " + runtime + ". API readiness is separate from runtime readiness."
+    : "Agent runtime readiness could not be reached; runtime remains not verified.";
   document.getElementById("health-value").textContent = apiReady ? "API Ready" : "API Live";
-  document.getElementById("health-detail").textContent =
-    "Agent runtime: " + runtime + ". API readiness is separate from runtime readiness.";
+  document.getElementById("health-detail").textContent = runtimeDetail;
   document.getElementById("system-status").textContent =
-    apiReady ? "API Ready · Runtime " + runtime : "API Live · Readiness unavailable";
+    apiReady ? "API Ready · Runtime " + runtime : "API Live · Runtime readiness unavailable";
 }).catch(() => {
   document.getElementById("health-value").textContent = "Unavailable";
   document.getElementById("health-detail").textContent = "API liveness check could not be reached.";
