@@ -65,15 +65,25 @@ main{padding:62px 0 80px}.eyebrow{color:var(--accent);font-size:11px;letter-spac
 <footer class="shell footer"><span>© JAS-SI · Reality-Based Intelligence Architecture</span><span><a class="textlink" href="https://github.com/jainulabedinshawon/JAS-SI">Source</a> · <a class="textlink" href="/docs">API docs</a></span></footer>
 <script>
 const snippets = {
-curl: {label:"POST /v1/authorize · authorization:check",code:`curl "$JAS_SI_BASE_URL/v1/authorize" \\
-  -H "Content-Type: application/json" \\
-  -H "X-API-Key: $JAS_SI_API_KEY" \\
+curl: {label:"POST /v1/authorize · authorization:check",code:`set -eu
+: "\${JAS_SI_BASE_URL:?Set JAS_SI_BASE_URL first}"
+: "\${JAS_SI_API_KEY:?Set JAS_SI_API_KEY first}"
+curl --fail-with-body --silent --show-error --max-time 20 \
+  "\${JAS_SI_BASE_URL%/}/v1/authorize" \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: $JAS_SI_API_KEY" \
   -d '{"action_id":"demo-001","action":"read","resource":"jas-si://demo"}'`},
 python: {label:"POST /v1/authorize · Python standard library",code:`import json
 import os
+import urllib.error
 import urllib.request
 
-url = os.environ["JAS_SI_BASE_URL"].rstrip("/") + "/v1/authorize"
+base_url = os.environ.get("JAS_SI_BASE_URL")
+api_key = os.environ.get("JAS_SI_API_KEY")
+if not base_url or not api_key:
+    raise SystemExit("Set JAS_SI_BASE_URL and JAS_SI_API_KEY first.")
+
+url = base_url.rstrip("/") + "/v1/authorize"
 payload = {
     "action_id": "demo-001",
     "action": "read",
@@ -81,51 +91,81 @@ payload = {
 }
 request = urllib.request.Request(
     url,
-    data=json.dumps(payload).encode(),
+    data=json.dumps(payload).encode("utf-8"),
     headers={
         "Content-Type": "application/json",
-        "X-API-Key": os.environ["JAS_SI_API_KEY"],
+        "X-API-Key": api_key,
     },
     method="POST",
 )
-with urllib.request.urlopen(request, timeout=20) as response:
-    print(response.status, response.read().decode())`},
+try:
+    with urllib.request.urlopen(request, timeout=20) as response:
+        print(response.status, response.read().decode("utf-8"))
+except urllib.error.HTTPError as error:
+    print(error.code, error.read().decode("utf-8"))
+    raise`},
 php: {label:"POST /v1/authorize · PHP cURL",code:`<?php
+$baseUrl = getenv("JAS_SI_BASE_URL");
+$apiKey = getenv("JAS_SI_API_KEY");
+if (!$baseUrl || !$apiKey) {
+    throw new RuntimeException("Set JAS_SI_BASE_URL and JAS_SI_API_KEY first.");
+}
 $payload = [
     "action_id" => "demo-001",
     "action" => "read",
     "resource" => "jas-si://demo",
 ];
-$ch = curl_init(rtrim(getenv("JAS_SI_BASE_URL"), "/") . "/v1/authorize");
+$body = json_encode($payload, JSON_THROW_ON_ERROR);
+$ch = curl_init(rtrim($baseUrl, "/") . "/v1/authorize");
 curl_setopt_array($ch, [
     CURLOPT_POST => true,
     CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_CONNECTTIMEOUT => 5,
+    CURLOPT_TIMEOUT => 20,
     CURLOPT_HTTPHEADER => [
         "Content-Type: application/json",
-        "X-API-Key: " . getenv("JAS_SI_API_KEY"),
+        "X-API-Key: " . $apiKey,
     ],
-    CURLOPT_POSTFIELDS => json_encode($payload),
+    CURLOPT_POSTFIELDS => $body,
 ]);
 $result = curl_exec($ch);
-if ($result === false) { throw new RuntimeException(curl_error($ch)); }
-echo $result;
-curl_close($ch);`},
-node: {label:"POST /v1/authorize · Node.js fetch",code:`const response = await fetch(
-  `${process.env.JAS_SI_BASE_URL}/v1/authorize`,
-  {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-API-Key": process.env.JAS_SI_API_KEY,
-    },
-    body: JSON.stringify({
-      action_id: "demo-001",
-      action: "read",
-      resource: "jas-si://demo",
-    }),
-  }
-);
-console.log(response.status, await response.json());`}
+if ($result === false) {
+    $error = curl_error($ch);
+    curl_close($ch);
+    throw new RuntimeException($error);
+}
+$status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+curl_close($ch);
+echo $status . " " . $result;
+if ($status >= 400) {
+    exit(1);
+}`},
+node: {label:"POST /v1/authorize · Node.js fetch",code:`(async () => {
+  const baseUrl = process.env.JAS_SI_BASE_URL;
+  const apiKey = process.env.JAS_SI_API_KEY;
+  if (!baseUrl) throw new Error("Set JAS_SI_BASE_URL first.");
+  if (!apiKey) throw new Error("Set JAS_SI_API_KEY first.");
+
+  const response = await fetch(
+    (baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl) + "/v1/authorize",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-API-Key": apiKey,
+      },
+      body: JSON.stringify({
+        action_id: "demo-001",
+        action: "read",
+        resource: "jas-si://demo",
+      }),
+    }
+  );
+  console.log(response.status, await response.json());
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});`}
 };
 const code = document.getElementById("snippet-code");
 const label = document.getElementById("snippet-label");
@@ -137,26 +177,55 @@ document.querySelectorAll("[data-lang]").forEach(tab => tab.addEventListener("cl
 }));
 document.getElementById("copy-snippet").addEventListener("click", async () => {
   const button = document.getElementById("copy-snippet");
+  const originalLabel = button.textContent;
   try {
-    await navigator.clipboard.writeText(code.textContent);
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(code.textContent);
+    } else {
+      const selection = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      const copied = document.execCommand("copy");
+      selection.removeAllRanges();
+      if (!copied) throw new Error("Clipboard copy was blocked");
+    }
     button.textContent = "Copied";
-    setTimeout(() => button.textContent = "Copy code", 1600);
   } catch (_) {
     button.textContent = "Select code to copy";
   }
+  window.setTimeout(() => { button.textContent = originalLabel; }, 1800);
 });
-fetch("/health", {headers: {"Accept":"application/json"}}).then(response => {
-  if (!response.ok) throw new Error("HTTP " + response.status);
-  return response.json();
-}).then(data => {
-  const online = data.status === "ok";
-  document.getElementById("health-value").textContent = online ? "Operational" : "Degraded";
-  document.getElementById("health-detail").textContent = "API enabled: " + (data.api_enabled ? "yes" : "no");
-  document.getElementById("system-status").innerHTML = '<i class="dot"></i><span>' + (online ? "System Operational" : "Service degraded") + '</span>';
+Promise.all([
+  fetch("/health", {headers: {"Accept":"application/json"}, cache:"no-store"}).catch(() => null),
+  fetch("/ready", {headers: {"Accept":"application/json"}, cache:"no-store"}).catch(() => null)
+]).then(async ([healthResponse, readyResponse]) => {
+  let health = null;
+  let readiness = null;
+  if (healthResponse && healthResponse.ok) {
+    health = await healthResponse.json().catch(() => null);
+  }
+  if (readyResponse && readyResponse.ok) {
+    readiness = await readyResponse.json().catch(() => null);
+  }
+  if (!health || health.status !== "ok") throw new Error("Liveness check failed");
+
+  const apiReady = Boolean(readiness && readiness.status === "ready");
+  const runtime = readiness && readiness.agent_runtime
+    ? readiness.agent_runtime.replace(/_/g, " ")
+    : "not verified";
+  const runtimeDetail = readiness
+    ? "Agent runtime: " + runtime + ". API readiness is separate from runtime readiness."
+    : "Agent runtime readiness could not be reached; runtime remains not verified.";
+  document.getElementById("health-value").textContent = apiReady ? "API Ready" : "API Live";
+  document.getElementById("health-detail").textContent = runtimeDetail;
+  document.getElementById("system-status").textContent =
+    apiReady ? "API Ready · Runtime " + runtime : "API Live · Runtime readiness unavailable";
 }).catch(() => {
   document.getElementById("health-value").textContent = "Unavailable";
-  document.getElementById("health-detail").textContent = "Health endpoint could not be reached.";
-  document.getElementById("system-status").textContent = "Status unavailable";
+  document.getElementById("health-detail").textContent = "API liveness check could not be reached.";
+  document.getElementById("system-status").textContent = "API status unavailable";
 });
 </script>
 </body>
