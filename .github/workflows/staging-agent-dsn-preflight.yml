@@ -34,13 +34,14 @@ jobs:
           python-version: "3.10"
 
       - name: Install pinned PostgreSQL client
-        run: python -m pip install --disable-pip-version-check "psycopg[binary]==3.3.8"
+        run: python -m pip install --disable-pip-version-check "psycopg[binary]==3.3.8" "certifi==2026.10.23"
 
       - name: Verify both Staging DSNs without modifying the database
         shell: bash
         run: |
           python - <<'PY'
           import os
+          import certifi
           import psycopg
           from psycopg.conninfo import conninfo_to_dict
 
@@ -82,7 +83,10 @@ jobs:
               # Neon poolers reject statement_timeout in startup options.
               # Start a transaction first, then enforce read-only + timeout with
               # transaction-local settings before running any inspection query.
-              with psycopg.connect(dsn, connect_timeout=10) as conn:
+              # Use the pinned Mozilla CA bundle so verify-full works on clean runners.
+              with psycopg.connect(
+                  dsn, connect_timeout=10, sslrootcert=certifi.where()
+              ) as conn:
                   with conn.transaction():
                       with conn.cursor() as cur:
                           cur.execute("SET TRANSACTION READ ONLY")
