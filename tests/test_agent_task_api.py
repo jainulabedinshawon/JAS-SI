@@ -725,3 +725,89 @@ class TestHoppscotchCors(TestCase):
             response.headers.get("access-control-allow-origin"),
             "https://example.invalid",
         )
+
+
+
+class TestOpenApiSecurityContracts(TestCase):
+    def test_customer_session_routes_publish_cookie_authentication(self):
+        schema = api.app.openapi()
+        paths = schema["paths"]
+        protected = [
+            ("/v1/customer/me", "get"),
+            ("/v1/customer/usage", "get"),
+            ("/v1/customer/usage/events", "get"),
+            ("/v1/customer/api-keys", "get"),
+            ("/v1/customer/api-keys", "post"),
+            ("/v1/customer/api-keys/{key_id}/revoke", "post"),
+            ("/v1/customer/agent/tasks/review-queue", "get"),
+            ("/v1/customer/agent/tasks/{task_id}/review-history", "get"),
+            ("/v1/customer/agent/tasks/{task_id}/review", "post"),
+        ]
+        for route, method in protected:
+            with self.subTest(route=route, method=method):
+                operation = paths[route][method]
+                self.assertIn({"CustomerSessionAuth": []}, operation["security"])
+
+        self.assertEqual(
+            schema["components"]["securitySchemes"]["CustomerSessionAuth"]["in"],
+            "cookie",
+        )
+
+    def test_csrf_headers_and_review_idempotency_are_documented(self):
+        schema = api.app.openapi()
+        for route in (
+            "/v1/customer/logout",
+            "/v1/customer/api-keys",
+            "/v1/customer/api-keys/{key_id}/revoke",
+            "/v1/customer/agent/tasks/{task_id}/review",
+        ):
+            method = "get" if route.endswith("review-queue") else "post"
+            operation = schema["paths"][route][method]
+            names = {p["name"] for p in operation.get("parameters", [])}
+            self.assertIn("X-JAS-SI-CSRF", names)
+            self.assertIn("jassi_customer_csrf", {
+                p["name"] for p in operation.get("parameters", [])
+            })
+        review = schema["paths"]["/v1/customer/agent/tasks/{task_id}/review"]["post"]
+        self.assertIn(
+            "Idempotency-Key",
+            {p["name"] for p in review["parameters"]},
+        )
+        task = schema["paths"]["/v1/agent/tasks"]["post"]
+        self.assertIn(
+            "Idempotency-Key",
+            {p["name"] for p in task["parameters"]},
+        )
+
+    def test_openapi_publishes_enum_bounds_and_readiness_contract(self):
+        schema = api.app.openapi()
+        key_scopes = schema["components"]["schemas"]["CustomerApiKeyCreateRequest"]["properties"]["scopes"]
+        self.assertEqual(
+            set(key_scopes["items"]["enum"]),
+            {
+                "authorization:check",
+                "outcomes:submit",
+                "github:evidence:verify",
+                "usage:read",
+                "agent:tasks:read",
+                "agent:tasks:write",
+            },
+        )
+        decision = schema["components"]["schemas"]["AgentTaskHumanReviewRequest"]["properties"]["decision"]
+        self.assertEqual(
+            set(decision["enum"]),
+            {"request_more_evidence", "close_unverified"},
+        )
+        for route in (
+            "/v1/customer/usage/events",
+            "/v1/usage/events",
+            "/v1/customer/agent/tasks/review-queue",
+            "/v1/customer/agent/tasks/{task_id}/review-history",
+        ):
+            operation = schema["paths"][route]["get"]
+            limit = next(p for p in operation["parameters"] if p["name"] == "limit")
+            self.assertEqual(limit["schema"]["minimum"], 1)
+            self.assertEqual(limit["schema"]["maximum"], 100)
+        ready = schema["paths"]["/ready"]["get"]["responses"]
+        self.assertIn("200", ready)
+        self.assertIn("503", ready)
