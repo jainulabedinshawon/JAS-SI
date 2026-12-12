@@ -44,5 +44,39 @@ class DashboardRouteTests(unittest.TestCase):
         self.assertEqual(response.json()["status"], "ok")
 
 
+    def test_quickstart_node_sample_does_not_break_page_script(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('const snippets = {', response.text)
+        self.assertIn('node: {label:', response.text)
+        self.assertIn('baseUrl.endsWith("/")', response.text)
+        self.assertNotIn('${process.env.JAS_SI_BASE_URL}', response.text)
+        self.assertIn('navigator.clipboard && window.isSecureContext', response.text)
+        self.assertIn('document.execCommand("copy")', response.text)
+
+    def test_dashboard_distinguishes_api_readiness_from_agent_runtime(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('fetch("/ready"', response.text)
+        self.assertIn('Agent runtime:', response.text)
+        self.assertIn('readiness is separate from runtime readiness', response.text)
+        self.assertIn(').catch(() => null)', response.text)
+        self.assertIn('Runtime readiness unavailable', response.text)
+        self.assertIn('runtime remains not verified', response.text)
+
+    def test_quickstart_examples_validate_credentials_and_report_http_errors(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Set JAS_SI_BASE_URL first", response.text)
+        self.assertIn("Set JAS_SI_API_KEY first", response.text)
+        self.assertIn(r"\${JAS_SI_BASE_URL", response.text)
+        self.assertIn(r"\${JAS_SI_API_KEY", response.text)
+        self.assertIn(r"\${JAS_SI_BASE_URL%/}", response.text)
+        self.assertIn("--fail-with-body", response.text)
+        self.assertIn("urllib.error.HTTPError", response.text)
+        self.assertIn("CURLOPT_TIMEOUT => 20", response.text)
+        self.assertIn("CURLINFO_RESPONSE_CODE", response.text)
+
+
 if __name__ == "__main__":
     unittest.main()
