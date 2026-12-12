@@ -7,6 +7,7 @@ on:
     branches:
       - ops/staging-dsn-preflight
       - ops/staging-dsn-preflight-v2
+      - fix/evidence-recollection-atomic-verifier-claims-v1
     paths:
       - ".github/workflows/staging-agent-dsn-preflight.yml"
 
@@ -21,10 +22,11 @@ jobs:
   verify-dedicated-staging-logins:
     name: Verify Staging Worker and Verifier DB grants
     runs-on: ubuntu-latest
+    environment: staging
     timeout-minutes: 5
     env:
-      JAS_SI_AGENT_WORKER_DSN: ${{ secrets.JAS_SI_AGENT_WORKER_DSN }}
-      JAS_SI_AGENT_VERIFIER_DSN: ${{ secrets.JAS_SI_AGENT_VERIFIER_DSN }}
+      JAS_SI_AGENT_WORKER_DSN: ${{ secrets.JAS_SI_STAGING_WORKER_DSN }}
+      JAS_SI_AGENT_VERIFIER_DSN: ${{ secrets.JAS_SI_STAGING_VERIFIER_DSN }}
     steps:
       - name: Set up Python 3.10
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -32,14 +34,18 @@ jobs:
           python-version: "3.10"
 
       - name: Install pinned PostgreSQL client
-        run: python -m pip install --disable-pip-version-check "psycopg[binary]==3.3.8"
+        run: python -m pip install --disable-pip-version-check "psycopg[binary]==3.3.8" "certifi==2026.10.23"
 
       - name: Verify both Staging DSNs without modifying the database
         shell: bash
         run: |
           python - <<'PY'
           import os
+          import certifi
           import psycopg
+          from psycopg.conninfo import conninfo_to_dict
+
+          EXPECTED_STAGING_BRANCH_ID = "br-wandering-bonus-b32u1xg2"
 
           WORKER_ROUTINES = (
               "jas_si_agent_task_claim(uuid,integer)",
@@ -52,6 +58,9 @@ jobs:
               "jas_si_agent_task_verification_claim(integer,integer)",
               "jas_si_agent_task_verification_release(uuid,uuid,uuid)",
               "jas_si_agent_task_finalize_success(uuid,uuid,uuid,uuid,text,bytea,jsonb,timestamptz)",
+              "jas_si_agent_evidence_request_claim(integer,integer)",
+              "jas_si_agent_evidence_request_record_inconclusive(uuid,uuid,uuid,uuid,text)",
+              "jas_si_agent_evidence_request_finalize_success(uuid,uuid,uuid,uuid,uuid,text,bytea,jsonb,timestamptz)",
           )
           NO_DIRECT_TABLE_PRIVILEGES = (
               "SELECT", "INSERT", "UPDATE", "DELETE",
@@ -64,10 +73,20 @@ jobs:
               if not dsn:
                   raise SystemExit(f"FAIL: required repository secret {env_name} is empty")
 
+              try:
+                  options = conninfo_to_dict(dsn)
+              except Exception:
+                  raise SystemExit(f"FAIL: {env_name} DSN is invalid") from None
+              if options.get("sslmode") != "verify-full":
+                  raise SystemExit(f"FAIL: {env_name} must require sslmode=verify-full")
+
               # Neon poolers reject statement_timeout in startup options.
               # Start a transaction first, then enforce read-only + timeout with
               # transaction-local settings before running any inspection query.
-              with psycopg.connect(dsn, connect_timeout=10) as conn:
+              # Use the pinned Mozilla CA bundle so verify-full works on clean runners.
+              with psycopg.connect(
+                  dsn, connect_timeout=10, sslrootcert=certifi.where()
+              ) as conn:
                   with conn.transaction():
                       with conn.cursor() as cur:
                           cur.execute("SET TRANSACTION READ ONLY")
@@ -75,10 +94,16 @@ jobs:
                           cur.execute("""
                               SELECT current_user, current_database(),
                                      current_setting('server_version_num'),
+                                     current_setting('neon.branch_id', true),
                                      pg_catalog.pg_has_role(session_user, %s, 'MEMBER'),
                                      pg_catalog.pg_has_role(session_user, %s, 'MEMBER')
                           """, (capability, forbidden_capability))
-                          login, database, version, is_member, is_forbidden = cur.fetchone()
+                          login, database, version, branch_id, is_member, is_forbidden = cur.fetchone()
+
+                          if branch_id != EXPECTED_STAGING_BRANCH_ID:
+                              raise SystemExit(
+                                  f"FAIL: {expected_login} is not connected to the approved Neon Staging branch"
+                              )
 
                           if login != expected_login:
                               raise SystemExit(
@@ -168,6 +193,7 @@ jobs:
               {
                   "jas_si_agent_tasks": NO_DIRECT_TABLE_PRIVILEGES,
                   "jas_si_agent_evidence_records": NO_DIRECT_TABLE_PRIVILEGES,
+                  "jas_si_agent_evidence_requests": NO_DIRECT_TABLE_PRIVILEGES,
               },
           )
           PY
