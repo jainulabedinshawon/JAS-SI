@@ -2,9 +2,7 @@
 
 The verifier uses a dedicated database login and independently collects
 GitHub evidence. Private repository reads use the task-scoped mTLS capability
-Broker; public-only mode remains fail-closed when Broker mode is disabled.
-GitHub evidence. It remains public-repository-only until a trusted,
-tenant-bound GitHub App provider and capability broker are implemented.
+Broker when explicitly enabled; otherwise the verifier remains public-only.
 GitHub App signing material is restricted to the isolated reconciler.
 """
 from __future__ import annotations
@@ -133,7 +131,8 @@ def main() -> None:
     # GitHub App signing material is restricted to the isolated reconciler.
     # The isolated capability Broker, when explicitly enabled below, is the only
     # path for private repository reads; signing material never enters this host.
-    # Until an authenticated capability broker exists, this host is public-only.
+    # Broker configuration is opt-in and startup fails closed if its mTLS
+    # certificate, key, CA bundle, or required database preflight is invalid.
     if any(os.environ.get(name, "").strip() for name in (
         "JAS_SI_GITHUB_APP_ID",
         "GITHUB_APP_ID",
