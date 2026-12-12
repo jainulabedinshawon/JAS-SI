@@ -260,9 +260,13 @@ document.getElementById('copy-new-key').addEventListener('click',async()=>{
   }else{
    const field=document.getElementById('new-key-value');
    const previousType=field.type;
-   field.type='text';field.focus();field.select();
-   const copied=document.execCommand('copy');
-   field.type=previousType;field.setSelectionRange(0,0);
+   let copied=false;
+   try{
+    field.type='text';field.focus();field.select();
+    copied=document.execCommand('copy');
+   }finally{
+    field.type=previousType;field.setSelectionRange(0,0);
+   }
    if(!copied)throw new Error('Clipboard copy was blocked');
   }
   button.textContent='Copied';
