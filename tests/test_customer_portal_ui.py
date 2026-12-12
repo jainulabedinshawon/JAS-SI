@@ -26,6 +26,12 @@ class CustomerPortalUiTests(unittest.TestCase):
         self.assertNotIn("localStorage", response.text)
         self.assertNotIn("sessionStorage", response.text)
 
+    def test_portal_remasks_key_when_clipboard_fallback_throws(self):
+        response = self.client.get("/customer")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("try{\n    field.type='text';field.focus();field.select();", response.text)
+        self.assertIn("}finally{\n    field.type=previousType;field.setSelectionRange(0,0);", response.text)
+
     def test_portal_confirms_key_revocation_before_request(self):
         response = self.client.get("/customer")
         self.assertEqual(response.status_code, 200)
