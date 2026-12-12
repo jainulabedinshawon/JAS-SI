@@ -46,14 +46,14 @@ BEGIN
          LIMIT 20
          FOR UPDATE OF r,q SKIP LOCKED
     LOOP
-        UPDATE public.jas_si_agent_tasks
+        UPDATE public.jas_si_agent_tasks AS q
            SET status='human_review_required',
                verifier_claim_token=NULL,verifier_claimed_at=NULL,
                verifier_lease_expires_at=NULL,updated_at=v_now
-         WHERE task_id=v_expired.task_id AND tenant_id=v_expired.tenant_id
-           AND status='awaiting_verification'
-           AND verifier_claim_token=v_expired.claim_token
-           AND verifier_lease_expires_at<=v_now;
+         WHERE q.task_id=v_expired.task_id AND q.tenant_id=v_expired.tenant_id
+           AND q.status='awaiting_verification'
+           AND q.verifier_claim_token=v_expired.claim_token
+           AND q.verifier_lease_expires_at<=v_now;
         IF NOT FOUND THEN
             RAISE EXCEPTION 'Expired evidence task cleanup lost its claim fence';
         END IF;
@@ -114,18 +114,18 @@ BEGIN
             RAISE EXCEPTION 'Evidence request claim lost its row lock';
         END IF;
 
-        UPDATE public.jas_si_agent_tasks
+        UPDATE public.jas_si_agent_tasks AS q
            SET status='awaiting_verification',
                verifier_claim_token=v_token,verifier_claimed_at=v_now,
                verifier_lease_expires_at=v_now+pg_catalog.make_interval(secs=>p_lease_seconds),
-               verifier_attempt_count=verifier_attempt_count+1,updated_at=v_now
-         WHERE task_id=v_candidate.task_id AND tenant_id=v_candidate.tenant_id
+               verifier_attempt_count=q.verifier_attempt_count+1,updated_at=v_now
+         WHERE q.task_id=v_candidate.task_id AND q.tenant_id=v_candidate.tenant_id
            AND (
-             (status='human_review_required' AND verifier_claim_token IS NULL)
+             (q.status='human_review_required' AND q.verifier_claim_token IS NULL)
              OR
-             (status='awaiting_verification'
-              AND verifier_claim_token=v_candidate.old_claim_token
-              AND verifier_lease_expires_at<=v_now)
+             (q.status='awaiting_verification'
+              AND q.verifier_claim_token=v_candidate.old_claim_token
+              AND q.verifier_lease_expires_at<=v_now)
            );
         IF NOT FOUND THEN
             RAISE EXCEPTION 'Evidence request/task claim could not be committed atomically';
