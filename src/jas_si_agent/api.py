@@ -31,6 +31,7 @@ from typing import Deque, Dict, Literal, Optional
 from fastapi import (
     Depends,
     FastAPI,
+    Query,
     HTTPException,
     Request,
     Response,
@@ -39,7 +40,7 @@ from fastapi import (
     Security,
 )
 from fastapi.responses import HTMLResponse, JSONResponse
-from fastapi.security import APIKeyHeader
+from fastapi.security import APIKeyCookie, APIKeyHeader
 from jas_si_agent.github_capability_asgi_tls import ASGITLSClientCertificateMiddleware
 from jas_si_agent.github_capability_identity import CertificateWorkloadIdentityRegistry
 from pydantic import BaseModel, Field
@@ -120,9 +121,11 @@ app = FastAPI(
     title=settings.service_name,
     version="0.1.0",
     description=(
-        "Authorization evaluation and outcome verification only. "
-        "This API does not execute actions. "
-        "Protected endpoints require the X-API-Key header. "
+        "Evaluates authorization and verifies reported outcomes; it does not synchronously execute actions. "
+        "Agent task requests are persisted only when the gated submission path is enabled; separately "
+        "authorized workers own execution. Persistence is not proof of execution or success. "
+        "Protected API-key endpoints require X-API-Key. Browser customer endpoints use a "
+        "tenant-bound customer session cookie and CSRF protection for state-changing operations. "
         "Versioned API routes have a shared sliding-window rate limit."
     ),
 )
@@ -144,6 +147,21 @@ api_key_header = APIKeyHeader(
     description="Provide the configured JAS-SI API key.",
     auto_error=False,
 )
+
+customer_session_auth = APIKeyCookie(
+    name="jassi_customer_session",
+    scheme_name="CustomerSessionAuth",
+    description="Browser customer session issued after consuming a one-time sign-in link.",
+    auto_error=False,
+)
+
+
+def _document_customer_csrf(
+    csrf_cookie: Optional[str] = Cookie(default=None, alias="jassi_customer_csrf"),
+    csrf_header: Optional[str] = Header(default=None, alias="X-JAS-SI-CSRF"),
+) -> None:
+    """Expose the CSRF double-submit contract in OpenAPI; routes validate it themselves."""
+    return None
 
 # Deliberately no action executor is registered.
 _sdk = JASSI()
@@ -567,7 +585,7 @@ class AgentTaskHumanReviewRequest(BaseModel):
     class Config:
         extra = "forbid"
 
-    decision: str = Field(min_length=1, max_length=32)
+    decision: Literal["request_more_evidence", "close_unverified"]
     reason_code: str = Field(min_length=1, max_length=64)
 
 
@@ -629,6 +647,12 @@ class AgentTaskGetResponse(BaseModel):
 class AgentTaskCancelResponse(BaseModel):
     task_id: uuid.UUID
     cancellation_requested: bool
+
+
+class ReadinessResponse(BaseModel):
+    component: Literal["api"]
+    status: Literal["ready", "not_ready"]
+    agent_runtime: Literal["not_verified"]
 
 
 _GITHUB_REPOSITORY_READ_TASK = "github.read_repository"
@@ -1132,7 +1156,14 @@ class GitHubOAuthCallbackRequest(BaseModel):
 
 class CustomerApiKeyCreateRequest(BaseModel):
     key_name: str = Field(min_length=1, max_length=120)
-    scopes: list[str] = Field(min_length=1, max_length=6)
+    scopes: list[Literal[
+        "authorization:check",
+        "outcomes:submit",
+        "github:evidence:verify",
+        "usage:read",
+        "agent:tasks:read",
+        "agent:tasks:write",
+    ]] = Field(min_length=1, max_length=6)
     expires_in_days: int = Field(default=90, ge=1, le=365)
 
 
@@ -1651,11 +1682,12 @@ def github_oauth_callback_complete(
     return _github_oauth_callback_response(result or {"detail": "GitHub ownership could not be verified"})
 
 
-@app.get("/v1/customer/me")
-def customer_me(
-    request: Request,
-    session_token: Optional[str] = Cookie(default=None, alias="jassi_customer_session"),
-) -> dict:
+@app.get(
+    "/v1/customer/me",
+    dependencies=[Security(customer_session_auth)],
+)
+def customer_me(request: Request) -> dict:
+    session_token = request.cookies.get("jassi_customer_session")
     if not session_token:
         raise HTTPException(status_code=401, detail="Customer session is required")
     store = _get_customer_identity_store(request)
@@ -1689,7 +1721,10 @@ def customer_logout(
     return {"signed_out": True}
 
 
-@app.get("/v1/customer/usage")
+@app.get(
+    "/v1/customer/usage",
+    dependencies=[Security(customer_session_auth)],
+)
 def customer_usage_summary(request: Request) -> dict:
     """Return technical usage through a database routine bound to the live session."""
     _require_customer_session(request)
@@ -1723,10 +1758,13 @@ def customer_usage_summary(request: Request) -> dict:
         ) from None
 
 
-@app.get("/v1/customer/usage/events")
+@app.get(
+    "/v1/customer/usage/events",
+    dependencies=[Security(customer_session_auth)],
+)
 def customer_usage_events(
     request: Request,
-    limit: int = 50,
+    limit: int = Query(default=50, ge=1, le=100),
     before: Optional[datetime] = None,
     before_event_id: Optional[uuid.UUID] = None,
 ) -> dict:
@@ -1745,7 +1783,10 @@ def customer_usage_events(
         raise HTTPException(status_code=503, detail="Customer usage history is temporarily unavailable") from None
 
 
-@app.get("/v1/customer/api-keys")
+@app.get(
+    "/v1/customer/api-keys",
+    dependencies=[Security(customer_session_auth)],
+)
 def customer_list_api_keys(request: Request) -> dict:
     _require_customer_session(request)
     session_token = request.cookies.get("jassi_customer_session") or ""
@@ -1767,7 +1808,11 @@ def customer_list_api_keys(request: Request) -> dict:
     return {"items": keys, "count": len(keys)}
 
 
-@app.post("/v1/customer/api-keys", status_code=201)
+@app.post(
+    "/v1/customer/api-keys",
+    status_code=201,
+    dependencies=[Security(customer_session_auth), Depends(_document_customer_csrf)],
+)
 def customer_create_api_key(payload: CustomerApiKeyCreateRequest, request: Request, response: Response) -> dict:
     _require_customer_session(request)
     _require_customer_csrf(request)
@@ -1794,7 +1839,10 @@ def customer_create_api_key(payload: CustomerApiKeyCreateRequest, request: Reque
     }
 
 
-@app.post("/v1/customer/api-keys/{key_id}/revoke")
+@app.post(
+    "/v1/customer/api-keys/{key_id}/revoke",
+    dependencies=[Security(customer_session_auth), Depends(_document_customer_csrf)],
+)
 def customer_revoke_api_key(key_id: str, request: Request) -> dict:
     _require_customer_session(request)
     _require_customer_csrf(request)
@@ -1853,7 +1901,11 @@ def health() -> dict:
     }
 
 
-@app.get("/ready")
+@app.get(
+    "/ready",
+    response_model=ReadinessResponse,
+    responses={503: {"model": ReadinessResponse}},
+)
 def readiness() -> JSONResponse:
     """Report API startup readiness separately from Agent Runtime readiness."""
     if not settings.api_enabled or not getattr(app.state, "startup_ready", False):
@@ -1909,7 +1961,7 @@ def usage_summary(request: Request, since: Optional[datetime] = None) -> dict:
 @app.get("/v1/usage/events", dependencies=[Depends(_require_api_key)])
 def usage_events(
     request: Request,
-    limit: int = 50,
+    limit: int = Query(default=50, ge=1, le=100),
     before: Optional[datetime] = None,
     before_event_id: Optional[str] = None,
 ) -> dict:
@@ -2042,6 +2094,7 @@ def submit_agent_task(
     payload: AgentTaskCreateRequest,
     request: Request,
     event_store: SecurityEventStore = Depends(get_security_event_store),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
 ) -> AgentTaskSubmissionResponse:
     """Persist a metered task request; execution remains disabled without a ready worker host."""
     if getattr(request.app.state, "agent_task_submission_enabled", False) is not True:
@@ -2056,9 +2109,7 @@ def submit_agent_task(
         submission = store.create(
             api_key_id=api_key_id,
             candidate_digest=candidate_digest,
-            idempotency_key=(
-                request.headers.get("Idempotency-Key") or request.state.request_id
-            ),
+            idempotency_key=idempotency_key or request.state.request_id,
             task_type=payload.task_type,
             input_payload=payload.input_payload,
             max_attempts=payload.max_attempts,
@@ -2133,8 +2184,13 @@ def get_agent_task(task_id: str, request: Request) -> AgentTaskGetResponse:
 
 
 
-@app.get("/v1/customer/agent/tasks/review-queue")
-def get_customer_agent_task_review_queue(request: Request, limit: int = 50) -> dict:
+@app.get(
+    "/v1/customer/agent/tasks/review-queue",
+    dependencies=[Security(customer_session_auth)],
+)
+def get_customer_agent_task_review_queue(
+    request: Request, limit: int = Query(default=50, ge=1, le=100)
+) -> dict:
     """Return the authenticated tenant's sanitized human-review queue."""
     account = _require_customer_session(request)
     store = _get_agent_task_review_store(request)
@@ -2153,9 +2209,12 @@ def get_customer_agent_task_review_queue(request: Request, limit: int = 50) -> d
     return {"items": items, "count": len(items)}
 
 
-@app.get("/v1/customer/agent/tasks/{task_id}/review-history")
+@app.get(
+    "/v1/customer/agent/tasks/{task_id}/review-history",
+    dependencies=[Security(customer_session_auth)],
+)
 def get_customer_agent_task_review_history(
-    task_id: str, request: Request, limit: int = 50,
+    task_id: str, request: Request, limit: int = Query(default=50, ge=1, le=100),
 ) -> dict:
     """Return append-only review events for one task owned by this tenant."""
     account = _require_customer_session(request)
@@ -2182,12 +2241,19 @@ def get_customer_agent_task_review_history(
     return history
 
 
-@app.post("/v1/customer/agent/tasks/{task_id}/review")
+@app.post(
+    "/v1/customer/agent/tasks/{task_id}/review",
+    dependencies=[
+        Security(customer_session_auth),
+        Depends(_document_customer_csrf),
+    ],
+)
 def decide_agent_task_human_review(
     task_id: str,
     payload: AgentTaskHumanReviewRequest,
     request: Request,
     event_store: SecurityEventStore = Depends(get_security_event_store),
+    idempotency_key: str = Header(..., alias="Idempotency-Key"),
 ) -> dict:
     """Record a tenant-owner review decision using the browser's live session."""
     account = _require_customer_session(request)
@@ -2201,10 +2267,7 @@ def decide_agent_task_human_review(
         raise HTTPException(status_code=422, detail="Unsupported human review decision")
     if re.fullmatch(r"[A-Z0-9_]{1,64}", payload.reason_code) is None:
         raise HTTPException(status_code=422, detail="Invalid human review reason code")
-    idempotency_key = request.headers.get("Idempotency-Key")
-    if idempotency_key is None or re.fullmatch(
-        r"[A-Za-z0-9._:-]{1,128}", idempotency_key
-    ) is None:
+    if re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", idempotency_key) is None:
         raise HTTPException(status_code=422, detail="A valid Idempotency-Key header is required")
 
     # The customer schema has a UNIQUE constraint on tenant_id, so this
