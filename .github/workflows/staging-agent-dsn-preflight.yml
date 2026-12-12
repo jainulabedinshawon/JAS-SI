@@ -7,6 +7,7 @@ on:
     branches:
       - ops/staging-dsn-preflight
       - ops/staging-dsn-preflight-v2
+      - fix/evidence-recollection-atomic-verifier-claims-v1
     paths:
       - ".github/workflows/staging-agent-dsn-preflight.yml"
 
@@ -21,6 +22,7 @@ jobs:
   verify-dedicated-staging-logins:
     name: Verify Staging Worker and Verifier DB grants
     runs-on: ubuntu-latest
+    environment: staging
     timeout-minutes: 5
     env:
       JAS_SI_AGENT_WORKER_DSN: ${{ secrets.JAS_SI_STAGING_WORKER_DSN }}
