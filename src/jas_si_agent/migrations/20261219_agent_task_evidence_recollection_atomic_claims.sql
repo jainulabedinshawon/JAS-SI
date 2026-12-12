@@ -57,12 +57,12 @@ BEGIN
         IF NOT FOUND THEN
             RAISE EXCEPTION 'Expired evidence task cleanup lost its claim fence';
         END IF;
-        UPDATE public.jas_si_agent_evidence_requests
+        UPDATE public.jas_si_agent_evidence_requests AS r
            SET status='inconclusive',claim_token=NULL,claimed_at=NULL,
                lease_expires_at=NULL,next_attempt_at=NULL,
                last_reason_code='EVIDENCE_REQUEST_RETRY_EXHAUSTED'
-         WHERE request_id=v_expired.request_id
-           AND status='claimed' AND claim_token=v_expired.claim_token;
+         WHERE r.request_id=v_expired.request_id
+           AND r.status='claimed' AND r.claim_token=v_expired.claim_token;
         IF NOT FOUND THEN
             RAISE EXCEPTION 'Expired evidence request cleanup lost its claim fence';
         END IF;
@@ -100,15 +100,15 @@ BEGIN
     LOOP
         v_token := pg_catalog.gen_random_uuid();
 
-        UPDATE public.jas_si_agent_evidence_requests
+        UPDATE public.jas_si_agent_evidence_requests AS r
            SET status='claimed',claim_token=v_token,claimed_at=v_now,
                lease_expires_at=v_now+pg_catalog.make_interval(secs=>p_lease_seconds),
                attempt_count=attempt_count+1
-         WHERE request_id=v_candidate.request_id
+         WHERE r.request_id=v_candidate.request_id
            AND (
-             (status='pending' AND claim_token IS NULL)
-             OR (status='claimed' AND claim_token=v_candidate.old_claim_token
-                 AND lease_expires_at<=v_now)
+             (r.status='pending' AND r.claim_token IS NULL)
+             OR (r.status='claimed' AND r.claim_token=v_candidate.old_claim_token
+                 AND r.lease_expires_at<=v_now)
            );
         IF NOT FOUND THEN
             RAISE EXCEPTION 'Evidence request claim lost its row lock';
