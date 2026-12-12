@@ -1,11 +1,9 @@
 """One-shot, Staging-only GitHub Actions batch runner.
 
 This runner executes at most one read-only repository task, one independent
-verification batch, and one evidence-only recollection batch per dispatch. It is not a persistent host.
-This runner executes at most one read-only repository task and one independent
-verification batch per manual workflow dispatch. It is not a persistent host.
-It fails closed unless both dedicated DB connections prove the exact Neon
-Staging branch at runtime.
+verification batch, and one evidence-only recollection batch per dispatch.
+It is not a persistent host. It fails closed unless both dedicated DB
+connections prove the exact Neon Staging branch at runtime.
 
 Failure output intentionally contains only a fixed stage identifier. Driver,
 provider, and repository exceptions may contain credentials or customer data.
