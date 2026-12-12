@@ -1,5 +1,7 @@
 """One-shot, Staging-only GitHub Actions batch runner.
 
+This runner executes at most one read-only repository task, one independent
+verification batch, and one evidence-only recollection batch per dispatch. It is not a persistent host.
 This runner executes at most one read-only repository task and one independent
 verification batch per manual workflow dispatch. It is not a persistent host.
 It fails closed unless both dedicated DB connections prove the exact Neon
@@ -123,16 +125,19 @@ def run_batch() -> dict[str, object]:
         from jas_si_agent.agent_task_host_preflight import verify_agent_host_database_access
         from jas_si_agent.agent_task_worker_runtime import build_github_repository_worker
         from jas_si_agent.agent_task_verifier import build_github_repository_verifier
+        from jas_si_agent.agent_task_evidence_recollection import build_github_evidence_recollector
         return (
             verify_agent_host_database_access,
             build_github_repository_worker,
             build_github_repository_verifier,
+            build_github_evidence_recollector,
         )
 
     (
         verify_agent_host_database_access,
         build_github_repository_worker,
         build_github_repository_verifier,
+        build_github_evidence_recollector,
     ) = _run_stage("runtime_imports", import_runtime)
 
     _run_stage(
@@ -161,6 +166,9 @@ def run_batch() -> dict[str, object]:
                 "public.jas_si_agent_task_verification_record_inconclusive(uuid,uuid,uuid,text)",
                 "public.jas_si_agent_task_verification_release(uuid,uuid,uuid)",
                 "public.jas_si_agent_task_finalize_success(uuid,uuid,uuid,uuid,text,bytea,jsonb,timestamptz)",
+                "public.jas_si_agent_evidence_request_claim(integer,integer)",
+                "public.jas_si_agent_evidence_request_record_inconclusive(uuid,uuid,uuid,uuid,text)",
+                "public.jas_si_agent_evidence_request_finalize_success(uuid,uuid,uuid,uuid,uuid,text,bytea,jsonb,timestamptz)",
             ),
         ),
     )
@@ -187,6 +195,21 @@ def run_batch() -> dict[str, object]:
     )
     verifier_outcome = _run_stage("verifier_run_once", verifier.run_once)
 
+    # Evidence recollection is a separate verifier-only pass. It re-reads the
+    # immutable task scope and never invokes the Worker or replays an action.
+    evidence_recollector = _run_stage(
+        "evidence_recollector_build",
+        lambda: build_github_evidence_recollector(
+            verifier_dsn=verifier_dsn,
+            credential_provider=provider,
+            collector_id=_COLLECTOR_ID,
+            batch_size=1,
+        ),
+    )
+    evidence_recollection_outcome = _run_stage(
+        "evidence_recollection_run_once", evidence_recollector.run_once,
+    )
+
     # Only non-sensitive, bounded outcome metadata is written to Actions logs.
     return {
         "environment": "staging",
@@ -196,6 +219,10 @@ def run_batch() -> dict[str, object]:
         "verifier_finalized": verifier_outcome.finalized,
         "verifier_inconclusive": verifier_outcome.inconclusive,
         "verifier_lost_finalization_race": verifier_outcome.lost_finalization_race,
+        "evidence_recollection_scanned": evidence_recollection_outcome.scanned,
+        "evidence_recollection_finalized": evidence_recollection_outcome.finalized,
+        "evidence_recollection_inconclusive": evidence_recollection_outcome.inconclusive,
+        "evidence_recollection_lost_claim": evidence_recollection_outcome.lost_claim,
     }
 
 
