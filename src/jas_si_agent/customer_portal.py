@@ -55,7 +55,13 @@ button.secondary{background:#e8edf5;color:#182b4a}#notice{padding:12px;border-ra
 <label for="key-expiry">Expires in days</label><input id="key-expiry" type="number" min="1" max="365" value="90" required>
 <button type="submit">Create API key</button>
 </form>
-<p id="new-key" role="status" aria-live="polite"></p>
+<div id="new-key-panel" hidden>
+<p id="new-key" role="status" aria-live="polite">A new API key is shown once. Copy it and store it securely.</p>
+<input id="new-key-value" type="password" readonly autocomplete="off" spellcheck="false" aria-label="New API key">
+<button id="copy-new-key" type="button">Copy API key</button>
+<button id="toggle-new-key" class="secondary" type="button" aria-pressed="false">Show key</button>
+<button id="hide-new-key" class="secondary" type="button">Hide key</button>
+</div>
 <ul id="key-list"></ul>
 </section>
 </main>
@@ -226,6 +232,43 @@ async function loadReviewHistory(taskId,parent){
   history.dataset.reviewHistory='true';parent.appendChild(history);
  }catch(error){notice.textContent=error.message}
 }
+let newlyIssuedApiKey=null;
+let newlyIssuedKeyTimer=null;
+function clearNewlyIssuedKey(){
+ newlyIssuedApiKey=null;
+ if(newlyIssuedKeyTimer!==null){clearTimeout(newlyIssuedKeyTimer);newlyIssuedKeyTimer=null}
+ document.getElementById('new-key-value').value='';
+ document.getElementById('new-key-value').type='password';
+ const toggle=document.getElementById('toggle-new-key');
+ toggle.textContent='Show key';toggle.setAttribute('aria-pressed','false');
+ document.getElementById('new-key-panel').hidden=true;
+}
+document.getElementById('toggle-new-key').addEventListener('click',()=>{
+ const field=document.getElementById('new-key-value');
+ const visible=field.type==='text';
+ field.type=visible?'password':'text';
+ const button=document.getElementById('toggle-new-key');
+ button.textContent=visible?'Show key':'Hide key';
+ button.setAttribute('aria-pressed',String(!visible));
+});
+document.getElementById('copy-new-key').addEventListener('click',async()=>{
+ if(!newlyIssuedApiKey)return;
+ const button=document.getElementById('copy-new-key');
+ try{
+  if(navigator.clipboard&&window.isSecureContext){
+   await navigator.clipboard.writeText(newlyIssuedApiKey);
+  }else{
+   const field=document.getElementById('new-key-value');
+   const previousType=field.type;
+   field.type='text';field.focus();field.select();
+   const copied=document.execCommand('copy');
+   field.type=previousType;field.setSelectionRange(0,0);
+   if(!copied)throw new Error('Clipboard copy was blocked');
+  }
+  button.textContent='Copied';
+ }catch(_){button.textContent='Select and copy the key'}
+});
+document.getElementById('hide-new-key').addEventListener('click',clearNewlyIssuedKey);
 async function loadApiKeys(){
  const list=document.getElementById('key-list');list.replaceChildren();
  try{
@@ -240,8 +283,16 @@ async function loadApiKeys(){
    if(key.status==='active'){
     const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent='Revoke';
     button.addEventListener('click',async()=>{
-     try{await request('/v1/customer/api-keys/'+encodeURIComponent(key.key_id)+'/revoke',{});await loadApiKeys()}
-     catch(error){notice.textContent=error.message}
+     if(!window.confirm('Revoke this API key? Any integration using it will stop authenticating.'))return;
+     button.disabled=true;
+     try{
+      await request('/v1/customer/api-keys/'+encodeURIComponent(key.key_id)+'/revoke',{});
+      notice.textContent='API key revoked.';
+      await loadApiKeys();
+     }catch(error){
+      notice.textContent=error.message;
+      button.disabled=false;
+     }
     });
     item.appendChild(button);
    }
@@ -272,14 +323,22 @@ document.getElementById('create-key').addEventListener('submit',async event=>{
    scopes:[document.getElementById('key-scope').value],
    expires_in_days:Number(document.getElementById('key-expiry').value)
   });
-  const output=document.getElementById('new-key');
-  output.textContent='Copy this key now. It will not be shown again: '+data.token;
+  clearNewlyIssuedKey();
+  newlyIssuedApiKey=data.token;
+  document.getElementById('new-key').textContent='This key is displayed once. Copy it and store it securely.';
+  document.getElementById('new-key-value').value=newlyIssuedApiKey;
+  document.getElementById('new-key-value').type='password';
+  document.getElementById('toggle-new-key').textContent='Show key';
+  document.getElementById('toggle-new-key').setAttribute('aria-pressed','false');
+  document.getElementById('new-key-panel').hidden=false;
+  newlyIssuedKeyTimer=window.setTimeout(clearNewlyIssuedKey,5*60*1000);
+  document.getElementById('copy-new-key').textContent='Copy API key';
   document.getElementById('key-name').value='';
-  await loadApiKeys();notice.textContent='API key created. Store it securely.';
+  await loadApiKeys();notice.textContent='API key created. Copy and store it securely; it will be hidden after five minutes.';
  }catch(error){notice.textContent=error.message}
 });
 document.getElementById('logout').addEventListener('click',async()=>{
- try{await request('/v1/customer/logout',{});await loadAccount()}
+ try{await request('/v1/customer/logout',{});clearNewlyIssuedKey();await loadAccount()}
  catch(error){notice.textContent=error.message}
 });
 (async()=>{
