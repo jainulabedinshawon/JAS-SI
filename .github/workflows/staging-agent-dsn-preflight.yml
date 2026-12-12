@@ -40,6 +40,9 @@ jobs:
           python - <<'PY'
           import os
           import psycopg
+          from psycopg.conninfo import conninfo_to_dict
+
+          EXPECTED_STAGING_BRANCH_ID = "br-wandering-bonus-b32u1xg2"
 
           WORKER_ROUTINES = (
               "jas_si_agent_task_claim(uuid,integer)",
@@ -52,6 +55,9 @@ jobs:
               "jas_si_agent_task_verification_claim(integer,integer)",
               "jas_si_agent_task_verification_release(uuid,uuid,uuid)",
               "jas_si_agent_task_finalize_success(uuid,uuid,uuid,uuid,text,bytea,jsonb,timestamptz)",
+              "jas_si_agent_evidence_request_claim(integer,integer)",
+              "jas_si_agent_evidence_request_record_inconclusive(uuid,uuid,uuid,uuid,text)",
+              "jas_si_agent_evidence_request_finalize_success(uuid,uuid,uuid,uuid,uuid,text,bytea,jsonb,timestamptz)",
           )
           NO_DIRECT_TABLE_PRIVILEGES = (
               "SELECT", "INSERT", "UPDATE", "DELETE",
@@ -64,6 +70,13 @@ jobs:
               if not dsn:
                   raise SystemExit(f"FAIL: required repository secret {env_name} is empty")
 
+              try:
+                  options = conninfo_to_dict(dsn)
+              except Exception:
+                  raise SystemExit(f"FAIL: {env_name} DSN is invalid") from None
+              if options.get("sslmode") != "verify-full":
+                  raise SystemExit(f"FAIL: {env_name} must require sslmode=verify-full")
+
               # Neon poolers reject statement_timeout in startup options.
               # Start a transaction first, then enforce read-only + timeout with
               # transaction-local settings before running any inspection query.
@@ -75,10 +88,16 @@ jobs:
                           cur.execute("""
                               SELECT current_user, current_database(),
                                      current_setting('server_version_num'),
+                                     current_setting('neon.branch_id', true),
                                      pg_catalog.pg_has_role(session_user, %s, 'MEMBER'),
                                      pg_catalog.pg_has_role(session_user, %s, 'MEMBER')
                           """, (capability, forbidden_capability))
-                          login, database, version, is_member, is_forbidden = cur.fetchone()
+                          login, database, version, branch_id, is_member, is_forbidden = cur.fetchone()
+
+                          if branch_id != EXPECTED_STAGING_BRANCH_ID:
+                              raise SystemExit(
+                                  f"FAIL: {expected_login} is not connected to the approved Neon Staging branch"
+                              )
 
                           if login != expected_login:
                               raise SystemExit(
@@ -168,6 +187,7 @@ jobs:
               {
                   "jas_si_agent_tasks": NO_DIRECT_TABLE_PRIVILEGES,
                   "jas_si_agent_evidence_records": NO_DIRECT_TABLE_PRIVILEGES,
+                  "jas_si_agent_evidence_requests": NO_DIRECT_TABLE_PRIVILEGES,
               },
           )
           PY
