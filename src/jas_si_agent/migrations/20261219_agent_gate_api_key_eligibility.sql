@@ -30,7 +30,7 @@ CREATE OR REPLACE FUNCTION public.jas_si_agent_api_key_gate_eligible(
     p_api_key_id uuid
 ) RETURNS boolean
 LANGUAGE sql
-STABLE
+VOLATILE
 SECURITY DEFINER
 SET search_path=pg_catalog
 AS $function$
@@ -137,7 +137,7 @@ BEGIN
     IF pg_catalog.has_table_privilege(
         'jas_si_agent_task_owner','public.jas_si_api_keys','SELECT'
     ) OR pg_catalog.has_table_privilege(
-        'jas_si_agent_runtime','public.jas_si_api_keys','SELECT'
+        'jas_si_runtime','public.jas_si_api_keys','SELECT'
     ) THEN
         RAISE EXCEPTION 'Agent task/runtime roles must not gain direct API-key table access';
     END IF;
