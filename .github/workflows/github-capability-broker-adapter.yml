@@ -4,17 +4,36 @@ on:
   pull_request:
     paths:
       - "pyproject.toml"
+      - "src/jas_si_agent/config.py"
       - "src/jas_si_agent/github_capability_broker.py"
       - "src/jas_si_agent/github_capability_identity.py"
+      - "src/jas_si_agent/github_capability_runtime.py"
+      - "src/jas_si_agent/github_capability_read_proxy.py"
       - "src/jas_si_agent/github_capability_tls_server.py"
       - "src/jas_si_agent/github_capability_asgi_tls.py"
       - "tests/test_github_capability_broker_adapter.py"
       - "tests/test_github_capability_identity.py"
+      - "tests/test_github_capability_runtime.py"
       - "tests/test_github_capability_tls_server.py"
       - ".github/workflows/github-capability-broker-adapter.yml"
   push:
     branches:
+      - main
       - "integrate/github-capability-broker-db-adapter-main-20261127"
+    paths:
+      - "pyproject.toml"
+      - "src/jas_si_agent/config.py"
+      - "src/jas_si_agent/github_capability_broker.py"
+      - "src/jas_si_agent/github_capability_identity.py"
+      - "src/jas_si_agent/github_capability_runtime.py"
+      - "src/jas_si_agent/github_capability_read_proxy.py"
+      - "src/jas_si_agent/github_capability_tls_server.py"
+      - "src/jas_si_agent/github_capability_asgi_tls.py"
+      - "tests/test_github_capability_broker_adapter.py"
+      - "tests/test_github_capability_identity.py"
+      - "tests/test_github_capability_runtime.py"
+      - "tests/test_github_capability_tls_server.py"
+      - ".github/workflows/github-capability-broker-adapter.yml"
 
 permissions:
   contents: read
@@ -26,7 +45,7 @@ concurrency:
 jobs:
   broker-adapter-unit-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -59,10 +78,11 @@ jobs:
       - name: Install project without resolving additional dependencies
         run: |
           python -m pip install --no-deps --no-build-isolation -e .
-      - name: Run isolated Broker adapter and workload identity tests
+      - name: Run isolated Broker adapter, runtime, and workload identity tests
         run: |
           python -m pytest \
             tests/test_github_capability_broker_adapter.py \
             tests/test_github_capability_identity.py \
+            tests/test_github_capability_runtime.py \
             tests/test_github_capability_tls_server.py \
             -q
