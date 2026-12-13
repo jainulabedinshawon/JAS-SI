@@ -309,17 +309,6 @@ jobs:
                               "ON public.jas_si_tenants"
                           )
                           print("Seeded missing customer active-tenant SELECT policy")
-                      if name == "20261219_agent_gate_api_key_eligibility.sql":
-                          cur.execute("""
-                              SELECT current_user, session_user,
-                                     pg_catalog.pg_get_userbyid(nspowner),
-                                     nspacl,
-                                     pg_catalog.has_schema_privilege('neondb_owner','public','CREATE'),
-                                     pg_catalog.has_schema_privilege('jas_si_customer_key_owner','public','CREATE')
-                                FROM pg_catalog.pg_namespace
-                               WHERE nspname='public'
-                          """)
-                          print("gate migration schema authority diagnostic:", cur.fetchone())
                       cur.execute(path.read_text(encoding="utf-8"))
                       if name == "20261203_agent_task_human_review_queue.sql":
                           if pre_human_review_task_catalog is None:
