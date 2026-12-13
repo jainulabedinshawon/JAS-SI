@@ -18,12 +18,46 @@ class AgentGateGenerationPostgresTests(unittest.TestCase):
         self.conn.rollback()
         self.conn.close()
 
-    def test_closed_history_is_preserved_and_new_generations_are_allocated(self):
+    def _seed_eligible_api_key(self, cur):
+        """Create a disposable key through its owner boundary for gate tests."""
+        tenant_id = uuid.uuid4()
         api_key_id = uuid.uuid4()
+        cur.execute("RESET ROLE")
+        cur.execute(
+            """
+            INSERT INTO public.jas_si_tenants (tenant_id,tenant_name,status)
+            VALUES (%s,%s,'active')
+            """,
+            (tenant_id, f"gate-replay-{tenant_id}"),
+        )
+        cur.execute("SET ROLE jas_si_customer_key_owner")
+        cur.execute(
+            """
+            INSERT INTO public.jas_si_api_keys (
+                key_id,tenant_id,key_name,key_prefix,secret_digest,
+                pepper_version,scopes,created_by,expires_at
+            ) VALUES (
+                %s,%s,'migration replay gate fixture',%s,%s,
+                1,ARRAY['agent:tasks:write']::text[],
+                'migration-replay-test',clock_timestamp()+interval '1 hour'
+            )
+            """,
+            (
+                api_key_id,
+                tenant_id,
+                f"test-gate-{api_key_id.hex}",
+                b"\\x11" * 32,
+            ),
+        )
+        cur.execute("RESET ROLE")
+        return api_key_id
+
+    def test_closed_history_is_preserved_and_new_generations_are_allocated(self):
         commit_sha = "a" * 40
         path = "docs/operations/staging-agent-batch-diagnostics.md"
 
         with self.conn.cursor() as cur:
+            api_key_id = self._seed_eligible_api_key(cur)
             cur.execute("SET ROLE jas_si_agent_task_owner")
             # Seed a historical closed generation to model an earlier Staging run.
             cur.execute(
@@ -65,6 +99,8 @@ class AgentGateGenerationPostgresTests(unittest.TestCase):
             self.conn.rollback()
 
         with self.conn.cursor() as cur:
+            # The expected duplicate-open error rolled back the first fixture too.
+            api_key_id = self._seed_eligible_api_key(cur)
             cur.execute("SET ROLE jas_si_agent_task_owner")
             # Re-seed after rollback and exercise the full open/close/new-open path.
             cur.execute(
