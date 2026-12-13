@@ -58,6 +58,11 @@ RESET ROLE;
 
 -- The existing gate opener remains owned by task_owner and remains callable
 -- only by the separately protected Staging database operator (neondb_owner).
+-- Earlier lifecycle migrations revoke their temporary CREATE grant, so restore
+-- it only around this function replacement and revoke it immediately afterward.
+SET LOCAL ROLE neondb_owner;
+GRANT CREATE ON SCHEMA public TO jas_si_agent_task_owner;
+RESET ROLE;
 SET LOCAL ROLE jas_si_agent_task_owner;
 CREATE OR REPLACE FUNCTION public.jas_si_agent_one_time_gate_open(
     p_api_key_id uuid,
@@ -106,6 +111,9 @@ BEGIN
     RETURN true;
 END;
 $function$;
+RESET ROLE;
+SET LOCAL ROLE neondb_owner;
+REVOKE CREATE ON SCHEMA public FROM jas_si_agent_task_owner;
 RESET ROLE;
 
 REVOKE ALL ON FUNCTION public.jas_si_agent_api_key_gate_eligible(uuid) FROM PUBLIC;
