@@ -153,5 +153,26 @@ class AgentGateGenerationPostgresTests(unittest.TestCase):
             self.assertEqual(cur.fetchone(), (3, True))
 
 
+    def test_gate_opener_requires_active_unexpired_task_write_key(self):
+        with self.conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT public.jas_si_agent_api_key_gate_eligible(k.key_id),
+                       (k.status='active' AND k.revoked_at IS NULL
+                        AND (k.expires_at IS NULL OR k.expires_at > pg_catalog.clock_timestamp())
+                        AND k.scopes @> ARRAY['agent:tasks:write']::text[])
+                  FROM public.jas_si_api_keys AS k
+                 ORDER BY k.key_id
+                """
+            )
+            for actual, expected in cur.fetchall():
+                self.assertIs(actual, expected)
+            cur.execute(
+                "SELECT public.jas_si_agent_api_key_gate_eligible(%s)",
+                (uuid.UUID("00000000-0000-0000-0000-000000000000"),),
+            )
+            self.assertIs(cur.fetchone()[0], False)
+
+
 if __name__ == "__main__":
     unittest.main()
