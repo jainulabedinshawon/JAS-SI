@@ -27,7 +27,9 @@ $preflight$;
 -- returns only an eligibility boolean; it never exposes key metadata or digest.
 -- Mirror the existing task-owner migration pattern: temporary DDL authority
 -- only for function creation, then revoke it before leaving this migration.
+SET LOCAL ROLE neondb_owner;
 GRANT CREATE ON SCHEMA public TO jas_si_customer_key_owner;
+RESET ROLE;
 SET LOCAL ROLE jas_si_customer_key_owner;
 CREATE OR REPLACE FUNCTION public.jas_si_agent_api_key_gate_eligible(
     p_api_key_id uuid
@@ -50,7 +52,9 @@ REVOKE ALL ON FUNCTION public.jas_si_agent_api_key_gate_eligible(uuid) FROM PUBL
 GRANT EXECUTE ON FUNCTION public.jas_si_agent_api_key_gate_eligible(uuid)
     TO jas_si_agent_task_owner;
 RESET ROLE;
+SET LOCAL ROLE neondb_owner;
 REVOKE CREATE ON SCHEMA public FROM jas_si_customer_key_owner;
+RESET ROLE;
 
 -- The existing gate opener remains owned by task_owner and remains callable
 -- only by the separately protected Staging database operator (neondb_owner).
