@@ -46,7 +46,7 @@ class AgentGateGenerationPostgresTests(unittest.TestCase):
                 api_key_id,
                 tenant_id,
                 f"test-gate-{api_key_id.hex}",
-                b"\\x11" * 32,
+                bytes([17]) * 32,
             ),
         )
         cur.execute("RESET ROLE")
