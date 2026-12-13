@@ -116,10 +116,13 @@ SET LOCAL ROLE neondb_owner;
 REVOKE CREATE ON SCHEMA public FROM jas_si_agent_task_owner;
 RESET ROLE;
 
-REVOKE ALL ON FUNCTION public.jas_si_agent_api_key_gate_eligible(uuid) FROM PUBLIC;
+-- ACL changes must be issued by each function's owner. The eligibility
+-- helper's PUBLIC revoke was already applied while acting as customer_key_owner.
+SET LOCAL ROLE jas_si_agent_task_owner;
 REVOKE ALL ON FUNCTION public.jas_si_agent_one_time_gate_open(uuid,text,text,integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.jas_si_agent_one_time_gate_open(uuid,text,text,integer)
     TO neondb_owner;
+RESET ROLE;
 
 DO $verify$
 BEGIN
