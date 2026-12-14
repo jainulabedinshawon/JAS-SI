@@ -448,6 +448,77 @@ class GitHubInstallationReconcilerPostgresTests(unittest.TestCase):
             False,
         )
 
+    def test_verified_ack_rechecks_claim_after_concurrent_state_change(self):
+        fixture = self._fixture(repository="test-org/repo")
+        claim = self._claim(fixture["installation_id"])
+        repositories = [{
+            "id": str(fixture["repository_id"]),
+            "full_name": "test-org/repo",
+            "private": True,
+        }]
+        self._apply(fixture, claim, repositories)
+        delivery_id, webhook_token = self._insert_processing_delivery(fixture["installation_id"])
+        started = threading.Event()
+        worker_pid = []
+
+        with psycopg.connect(self.admin_dsn) as locker, locker.cursor() as cur:
+            cur.execute(
+                """SELECT claim_id FROM public.jas_si_github_installation_claims
+                    WHERE installation_id=%s FOR UPDATE""",
+                (fixture["installation_id"],),
+            )
+
+            def acknowledge():
+                with self._reconciler_connection() as conn, conn.cursor() as worker_cur:
+                    worker_cur.execute("SELECT pg_backend_pid()")
+                    worker_pid.append(worker_cur.fetchone()[0])
+                    started.set()
+                    worker_cur.execute(
+                        """SELECT public.jas_si_github_webhook_mark_processed_verified(
+                             %s,%s,%s,4567,7654321,'test-org','Organization',
+                             false,false,%s::jsonb)""",
+                        (
+                            delivery_id, webhook_token, fixture["installation_id"],
+                            json.dumps(repositories),
+                        ),
+                    )
+                    return worker_cur.fetchone()[0]
+
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                future = pool.submit(acknowledge)
+                self.assertTrue(started.wait(timeout=5), "acknowledgement worker did not start")
+                deadline = time.monotonic() + 5
+                waiting = False
+                while time.monotonic() < deadline:
+                    cur.execute(
+                        """SELECT wait_event_type FROM pg_catalog.pg_stat_activity
+                            WHERE pid=%s""",
+                        (worker_pid[0],),
+                    )
+                    row = cur.fetchone()
+                    if row and row[0] == "Lock":
+                        waiting = True
+                        break
+                    time.sleep(0.02)
+                self.assertTrue(waiting, "acknowledgement did not lock the authoritative claim row")
+                cur.execute(
+                    """UPDATE public.jas_si_github_installation_claims
+                          SET status='needs_review'
+                        WHERE installation_id=%s""",
+                    (fixture["installation_id"],),
+                )
+                locker.commit()
+                self.assertIs(future.result(timeout=5), False)
+
+        with psycopg.connect(self.admin_dsn) as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT status,lease_token FROM public.jas_si_github_webhook_inbox WHERE delivery_id=%s",
+                (delivery_id,),
+            )
+            status, lease_token = cur.fetchone()
+        self.assertEqual(status, "PROCESSING")
+        self.assertEqual(lease_token, webhook_token)
+
     def test_reconciler_login_cannot_read_claim_tables_directly(self):
         fixture = self._fixture()
         with self._reconciler_connection() as conn, conn.cursor() as cur:
