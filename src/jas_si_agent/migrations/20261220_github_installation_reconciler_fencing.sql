@@ -235,6 +235,7 @@ DECLARE
     v_tenant_active boolean;
     v_repo jsonb;
     v_repo_count integer:=0;
+    v_repo_updated integer:=0;
     v_repo_id bigint;
     v_repo_name text;
     v_now timestamptz;
@@ -394,23 +395,27 @@ BEGIN
            AND existing.tenant_id=v_claim.tenant_id
            AND existing.repository_full_name<>v_repo_name
            AND existing.status='active';
+        GET DIAGNOSTICS v_repo_updated=ROW_COUNT;
 
-        -- Repository ID is the immutable GitHub identity; persist it on both
-        -- insert and update, including the repository privacy flag.
-        INSERT INTO public.jas_si_github_app_installation_repositories(
-            installation_id,tenant_id,repository_full_name,status,verified_at,
-            github_repository_id,is_private,updated_at
-        ) VALUES (
-            p_installation_id,v_claim.tenant_id,v_repo_name,'active',v_now,
-            v_repo_id,(v_repo->>'private')::boolean,v_now
-        ) ON CONFLICT (installation_id,repository_full_name) DO UPDATE
-          SET status='active',verified_at=EXCLUDED.verified_at,
-              github_repository_id=EXCLUDED.github_repository_id,
-              is_private=EXCLUDED.is_private,updated_at=EXCLUDED.updated_at
-          WHERE public.jas_si_github_app_installation_repositories.tenant_id=EXCLUDED.tenant_id;
-        IF NOT FOUND THEN
-            RAISE EXCEPTION 'GitHub repository is already bound to another tenant'
-                USING ERRCODE='23505';
+        -- A renamed repository was updated in place above. Do not insert a
+        -- second active row with the same immutable GitHub repository ID.
+        -- Unchanged names and previously revoked rows use the name-keyed upsert.
+        IF v_repo_updated=0 THEN
+            INSERT INTO public.jas_si_github_app_installation_repositories(
+                installation_id,tenant_id,repository_full_name,status,verified_at,
+                github_repository_id,is_private,updated_at
+            ) VALUES (
+                p_installation_id,v_claim.tenant_id,v_repo_name,'active',v_now,
+                v_repo_id,(v_repo->>'private')::boolean,v_now
+            ) ON CONFLICT (installation_id,repository_full_name) DO UPDATE
+              SET status='active',verified_at=EXCLUDED.verified_at,
+                  github_repository_id=EXCLUDED.github_repository_id,
+                  is_private=EXCLUDED.is_private,updated_at=EXCLUDED.updated_at
+              WHERE public.jas_si_github_app_installation_repositories.tenant_id=EXCLUDED.tenant_id;
+            IF NOT FOUND THEN
+                RAISE EXCEPTION 'GitHub repository is already bound to another tenant'
+                    USING ERRCODE='23505';
+            END IF;
         END IF;
         v_repo_count:=v_repo_count+1;
     END LOOP;
