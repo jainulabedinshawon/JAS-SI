@@ -76,6 +76,17 @@ class GitHubInstallationReconcilerFencingMigrationTests(unittest.TestCase):
         )
 
 
+    def test_case_only_repository_rename_updates_existing_row_in_place(self):
+        sql = MIGRATION.read_text(encoding="utf-8").lower()
+        self.assertIn("set repository_full_name=v_repo_name,status='active'", sql)
+        self.assertIn("existing.github_repository_id=v_repo_id", sql)
+        self.assertIn("existing.installation_id=p_installation_id", sql)
+        self.assertIn("existing.tenant_id=v_claim.tenant_id", sql)
+        self.assertNotIn(
+            "set status='revoked',verified_at=null,updated_at=v_now",
+            sql[sql.index("-- repository id is immutable across github renames"):],
+        )
+
     def test_repository_rename_compares_exact_names_for_case_only_changes(self):
         sql = MIGRATION.read_text(encoding="utf-8").lower()
         self.assertIn(
