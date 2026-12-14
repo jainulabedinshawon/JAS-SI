@@ -45,9 +45,16 @@ BEGIN
 END
 $role$;
 
+GRANT CREATE ON SCHEMA public TO jas_si_agent_task_owner;
+SET LOCAL ROLE jas_si_agent_task_owner;
 ALTER TABLE public.jas_si_github_app_installation_repositories
     ADD COLUMN IF NOT EXISTS github_repository_id bigint,
     ADD COLUMN IF NOT EXISTS is_private boolean;
+CREATE UNIQUE INDEX IF NOT EXISTS jas_si_github_repository_id_active_global_unique
+    ON public.jas_si_github_app_installation_repositories(github_repository_id)
+    WHERE github_repository_id IS NOT NULL AND status='active';
+RESET ROLE;
+REVOKE CREATE ON SCHEMA public FROM jas_si_agent_task_owner;
 
 -- Do not silently bless pre-existing active bindings that lack an immutable
 -- GitHub repository ID. Such rows must be independently reconciled first.
@@ -63,10 +70,8 @@ BEGIN
 END
 $legacy_repository_guard$;
 
-CREATE UNIQUE INDEX IF NOT EXISTS jas_si_github_repository_id_active_global_unique
-    ON public.jas_si_github_app_installation_repositories(github_repository_id)
-    WHERE github_repository_id IS NOT NULL AND status='active';
-
+GRANT CREATE ON SCHEMA public TO jas_si_customer_identity_owner;
+SET LOCAL ROLE jas_si_customer_identity_owner;
 ALTER TABLE public.jas_si_github_installation_claims
     ADD COLUMN IF NOT EXISTS reconcile_attempt_count integer NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS reconcile_next_attempt_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
