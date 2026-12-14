@@ -218,17 +218,33 @@ class PostgresGitHubInstallationReconciler:
         except Exception:
             raise RuntimeError("GitHub Installation binding could not be reconciled") from None
 
-    def mark_processed(self, *, delivery_id: str, claim_token) -> bool:
+    def mark_processed_verified(self, *, event: ClaimedWebhook, snapshot) -> bool:
+        missing = snapshot is None
+        repositories = [] if missing or snapshot.suspended else [
+            {"id": item.repository_id, "full_name": item.full_name, "private": item.private}
+            for item in snapshot.repositories
+        ]
         try:
             with self._connect() as conn, conn.cursor() as cur:
                 cur.execute(
-                    "SELECT public.jas_si_github_webhook_mark_processed(%s,%s)",
-                    (delivery_id, claim_token),
+                    """SELECT public.jas_si_github_webhook_mark_processed_verified(
+                         %s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb
+                       )""",
+                    (
+                        event.delivery_id, event.claim_token, event.installation_id,
+                        None if missing else snapshot.app_id,
+                        None if missing else snapshot.account_id,
+                        None if missing else snapshot.account_login,
+                        None if missing else snapshot.account_type,
+                        False if missing else snapshot.suspended,
+                        missing,
+                        __import__("json").dumps(repositories),
+                    ),
                 )
                 row = cur.fetchone()
                 return bool(row and row[0])
         except Exception:
-            raise RuntimeError("GitHub webhook completion could not be recorded") from None
+            raise RuntimeError("Verified GitHub webhook completion could not be recorded") from None
 
     def mark_failed(
         self, *, delivery_id: str, error_code: str, claim_token,
@@ -250,26 +266,21 @@ class PostgresGitHubInstallationReconciler:
         counts = {"claimed": len(claimed), "processed": 0, "retry": 0, "lease_lost": 0}
         for event in claimed:
             try:
-                # The event payload is deliberately ignored. Its Installation
-                # ID is only a candidate lookup key; GitHub App API is truth.
-                # Inbox deliveries are wake-up hints only. They never acquire or
-                # bypass an Installation claim lease. Only a claim reconciled by
-                # the fenced pending-claim path may complete this delivery.
-                if event.installation_id not in getattr(self, "_last_reconciled_installations", set()):
-                    if self.mark_failed(
-                        delivery_id=event.delivery_id,
-                        error_code="INSTALLATION_CLAIM_NOT_RECONCILED",
-                        claim_token=event.claim_token,
-                        retry_delay_seconds=60,
-                    ):
-                        counts["retry"] += 1
-                    else:
-                        counts["lease_lost"] += 1
-                    continue
-                if self.mark_processed(
-                    delivery_id=event.delivery_id, claim_token=event.claim_token
-                ):
+                # Webhook payload is a wake-up hint only. Fetch a fresh
+                # authoritative snapshot even when its claim was reconciled in
+                # an earlier worker cycle; the DB routine atomically verifies
+                # the snapshot against stored bindings and acknowledges the
+                # current webhook lease.
+                snapshot = self._github.snapshot(installation_id=event.installation_id)
+                if self.mark_processed_verified(event=event, snapshot=snapshot):
                     counts["processed"] += 1
+                elif self.mark_failed(
+                    delivery_id=event.delivery_id,
+                    error_code="INSTALLATION_SNAPSHOT_NOT_VERIFIED",
+                    claim_token=event.claim_token,
+                    retry_delay_seconds=60,
+                ):
+                    counts["retry"] += 1
                 else:
                     counts["lease_lost"] += 1
             except GitHubAppAPIError:
