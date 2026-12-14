@@ -426,6 +426,36 @@ class GitHubInstallationReconcilerPostgresTests(unittest.TestCase):
         self.assertEqual(status, "PROCESSING")
         self.assertEqual(lease_token, webhook_token)
 
+    def test_snapshot_ack_rejects_consecutive_hyphens_in_account_and_repo_owner(self):
+        fixture = self._fixture(repository="test-org/repo")
+        claim = self._claim(fixture["installation_id"])
+        repositories = [{
+            "id": str(fixture["repository_id"]),
+            "full_name": "test-org/repo",
+            "private": True,
+        }]
+        self._apply(fixture, claim, repositories)
+
+        delivery_id, webhook_token = self._insert_processing_delivery(fixture["installation_id"])
+        self.assertIs(
+            self._verified_ack(
+                delivery_id, webhook_token, fixture, repositories,
+                account_login="test--org",
+            ),
+            False,
+        )
+
+        delivery_id, webhook_token = self._insert_processing_delivery(fixture["installation_id"])
+        invalid_owner = [{
+            "id": str(fixture["repository_id"]),
+            "full_name": "test--org/repo",
+            "private": True,
+        }]
+        self.assertIs(
+            self._verified_ack(delivery_id, webhook_token, fixture, invalid_owner),
+            False,
+        )
+
     def test_verified_webhook_ack_rejects_needs_review_claim(self):
         fixture = self._fixture(repository="test-org/repo")
         claim = self._claim(fixture["installation_id"])
