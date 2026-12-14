@@ -67,7 +67,7 @@ REVOKE ALL ON FUNCTION public.jas_si_github_webhook_mark_processed_verified(
     text,uuid,bigint,bigint,bigint,text,text,boolean,boolean,jsonb
 ) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.jas_si_github_webhook_mark_processed_verified(
-    text,uuid,bigint,bigint,text,text,boolean,boolean,jsonb
+    text,uuid,bigint,bigint,bigint,text,text,boolean,boolean,jsonb
 ) TO jas_si_github_reconciler;
 
 RESET ROLE;
