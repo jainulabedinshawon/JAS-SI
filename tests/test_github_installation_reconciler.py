@@ -43,7 +43,13 @@ class FakeReconciler(PostgresGitHubInstallationReconciler):
         self.processed = []
         self.failed = []
         self.applied = []
-        self.pending = (\n            __import__("jas_si_agent.github_installation_reconciler", fromlist=["ClaimedInstallation"]).ClaimedInstallation(\n                installation_id=98765, attempt_count=1, claim_token=uuid.uuid4(),\n                lease_expires_at=None, reconcile_fence=1,\n            ),\n        )
+        from jas_si_agent.github_installation_reconciler import ClaimedInstallation
+        self.pending = (
+            ClaimedInstallation(
+                installation_id=98765, attempt_count=1, claim_token=uuid.uuid4(),
+                lease_expires_at=None, reconcile_fence=1,
+            ),
+        )
 
     def claim_pending(self, *, limit=10, lease_seconds=120):
         return self.pending
