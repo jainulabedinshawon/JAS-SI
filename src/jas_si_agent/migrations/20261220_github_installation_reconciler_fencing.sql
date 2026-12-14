@@ -237,7 +237,7 @@ DECLARE
     v_repo_count integer:=0;
     v_repo_id bigint;
     v_repo_name text;
-    v_now timestamptz:=pg_catalog.clock_timestamp();
+    v_now timestamptz;
 BEGIN
     IF NOT pg_catalog.pg_has_role(session_user,'jas_si_github_reconciler','MEMBER') THEN
         RAISE EXCEPTION 'GitHub reconciler identity is not authorized' USING ERRCODE='42501';
@@ -268,6 +268,10 @@ BEGIN
         RETURN QUERY SELECT 'NO_CLAIM'::text,'UNCHANGED'::text,0;
         RETURN;
     END IF;
+    -- Capture time only after the row lock is acquired. Otherwise a call
+    -- blocked on a concurrent transaction could validate an expired lease
+    -- using a timestamp from before the lock wait.
+    v_now:=pg_catalog.clock_timestamp();
     IF v_claim.status<>'pending_reconciliation'
        OR v_claim.reconcile_claim_token IS DISTINCT FROM p_claim_token
        OR v_claim.reconcile_fence IS DISTINCT FROM p_reconcile_fence
@@ -452,8 +456,12 @@ BEGIN
       FROM public.jas_si_github_installation_claims c
      WHERE c.installation_id=p_installation_id
      FOR UPDATE;
-    IF NOT FOUND
-       OR v_claim.status<>'pending_reconciliation'
+    IF NOT FOUND THEN
+        RETURN false;
+    END IF;
+    -- Re-evaluate lease time after SELECT ... FOR UPDATE has completed.
+    v_now:=pg_catalog.clock_timestamp();
+    IF v_claim.status<>'pending_reconciliation'
        OR v_claim.reconcile_claim_token IS DISTINCT FROM p_claim_token
        OR v_claim.reconcile_fence IS DISTINCT FROM p_reconcile_fence
        OR v_claim.reconcile_lease_expires_at IS NULL
