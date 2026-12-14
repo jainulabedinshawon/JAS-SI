@@ -60,6 +60,10 @@ BEGIN
 END
 $constraint$;
 
+-- The claims table is owned by the customer identity boundary, not the
+-- agent task owner. Add only the narrow owner-mediated ACL and RLS policy.
+GRANT CREATE ON SCHEMA public TO jas_si_customer_identity_owner;
+SET LOCAL ROLE jas_si_customer_identity_owner;
 GRANT SELECT,UPDATE ON public.jas_si_github_installation_claims
     TO jas_si_agent_task_owner;
 DROP POLICY IF EXISTS jas_si_github_installation_claims_reconciler
@@ -67,6 +71,8 @@ DROP POLICY IF EXISTS jas_si_github_installation_claims_reconciler
 CREATE POLICY jas_si_github_installation_claims_reconciler
     ON public.jas_si_github_installation_claims
     FOR ALL TO jas_si_agent_task_owner USING (true) WITH CHECK (true);
+RESET ROLE;
+REVOKE CREATE ON SCHEMA public FROM jas_si_customer_identity_owner;
 
 GRANT CREATE ON SCHEMA public TO jas_si_agent_task_owner;
 SET LOCAL ROLE jas_si_agent_task_owner;
@@ -194,15 +200,6 @@ BEGIN
        OR v_claim.reconcile_lease_expires_at<=v_now THEN
         RAISE EXCEPTION 'Stale or expired GitHub Installation reconciliation claim'
             USING ERRCODE='55000';
-    END IF;
-
-    IF v_claim.reconcile_attempt_count>=10 THEN
-        UPDATE public.jas_si_github_installation_claims
-           SET status='needs_review',reconcile_exhausted_at=v_now,
-               reconcile_claim_token=NULL,reconcile_lease_expires_at=NULL
-         WHERE claim_id=v_claim.claim_id;
-        RETURN QUERY SELECT 'needs_review'::text,'UNCHANGED'::text,0;
-        RETURN;
     END IF;
 
     IF p_missing THEN
@@ -424,11 +421,18 @@ BEGIN
        OR NOT pg_catalog.has_function_privilege('jas_si_github_reconciler',v_claim,'EXECUTE')
        OR NOT pg_catalog.has_function_privilege('jas_si_github_reconciler',v_apply,'EXECUTE')
        OR NOT pg_catalog.has_function_privilege('jas_si_github_reconciler',v_fail,'EXECUTE')
-       OR pg_catalog.has_function_privilege('PUBLIC',v_claim,'EXECUTE')
-       OR pg_catalog.has_function_privilege('PUBLIC',v_apply,'EXECUTE')
-       OR pg_catalog.has_function_privilege('PUBLIC',v_fail,'EXECUTE')
        OR pg_catalog.has_table_privilege('jas_si_github_reconciler',
              'public.jas_si_github_installation_claims','SELECT')
+       OR EXISTS (
+           SELECT 1
+             FROM pg_catalog.pg_proc p
+             CROSS JOIN LATERAL pg_catalog.aclexplode(
+                 COALESCE(p.proacl,pg_catalog.acldefault('f',p.proowner))
+             ) acl
+            WHERE p.oid IN (v_claim,v_apply,v_fail)
+              AND acl.grantee=0
+              AND acl.privilege_type='EXECUTE'
+       )
        OR pg_catalog.has_table_privilege('jas_si_github_reconciler',
              'public.jas_si_github_installation_claims','UPDATE') THEN
         RAISE EXCEPTION 'GitHub Installation reconciliation fencing boundary is invalid';
