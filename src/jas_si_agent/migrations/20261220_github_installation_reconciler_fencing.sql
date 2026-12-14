@@ -389,7 +389,7 @@ BEGIN
          WHERE existing.github_repository_id=v_repo_id
            AND existing.installation_id=p_installation_id
            AND existing.tenant_id=v_claim.tenant_id
-           AND pg_catalog.lower(existing.repository_full_name)<>pg_catalog.lower(v_repo_name)
+           AND existing.repository_full_name<>v_repo_name
            AND existing.status='active';
 
         -- Repository ID is the immutable GitHub identity; persist it on both
@@ -417,8 +417,7 @@ BEGIN
      WHERE r.installation_id=p_installation_id AND r.status='active'
        AND NOT EXISTS (
            SELECT 1 FROM pg_catalog.jsonb_array_elements(p_repositories) incoming(value)
-            WHERE pg_catalog.lower(incoming.value->>'full_name')
-                  =pg_catalog.lower(r.repository_full_name)
+            WHERE incoming.value->>'full_name'=r.repository_full_name
        );
 
     UPDATE public.jas_si_github_installation_claims
