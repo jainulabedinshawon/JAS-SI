@@ -14,6 +14,7 @@ on:
   pull_request:
     branches:
       - main
+      - fix/github-installation-reconciler-fencing-v1
       - feat/customer-identity-onboarding-v1
       - fix/tenant-suspension-locking-after-onboarding-fix
       - feat/mainline-github-oauth-pkce-integration-v1
