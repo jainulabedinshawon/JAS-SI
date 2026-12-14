@@ -364,10 +364,28 @@ BEGIN
         END IF;
         v_repo_id:=(v_repo->>'id')::bigint;
         v_repo_name:=v_repo->>'full_name';
+        -- Reject a repository ID already bound under a different name,
+        -- Installation, or tenant before the name-keyed upsert.
+        IF EXISTS (
+            SELECT 1
+              FROM public.jas_si_github_app_installation_repositories existing
+             WHERE existing.github_repository_id=v_repo_id
+               AND (existing.installation_id<>p_installation_id
+                    OR existing.tenant_id<>v_claim.tenant_id
+                    OR pg_catalog.lower(existing.repository_full_name)<>pg_catalog.lower(v_repo_name))
+        ) THEN
+            RAISE EXCEPTION 'GitHub repository ID is already associated with another tenant, Installation, or name'
+                USING ERRCODE='23505';
+        END IF;
+
+        -- Repository ID is the immutable GitHub identity; persist it on both
+        -- insert and update, including the repository privacy flag.
         INSERT INTO public.jas_si_github_app_installation_repositories(
-            installation_id,tenant_id,repository_full_name,status,verified_at,updated_at
+            installation_id,tenant_id,repository_full_name,status,verified_at,
+            github_repository_id,is_private,updated_at
         ) VALUES (
-            p_installation_id,v_claim.tenant_id,v_repo_name,'active',v_now,v_now
+            p_installation_id,v_claim.tenant_id,v_repo_name,'active',v_now,
+            v_repo_id,(v_repo->>'private')::boolean,v_now
         ) ON CONFLICT (installation_id,repository_full_name) DO UPDATE
           SET status='active',verified_at=EXCLUDED.verified_at,
               github_repository_id=EXCLUDED.github_repository_id,
