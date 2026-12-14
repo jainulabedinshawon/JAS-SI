@@ -44,9 +44,14 @@ BEGIN
         RETURN false;
     END IF;
 
+    -- Serialize snapshot comparison with any concurrent reconciler apply.
+    -- The apply routine locks this claim row before mutating Installation and
+    -- repository bindings, so FOR SHARE keeps the verified DB snapshot stable
+    -- until the caller's acknowledgement transaction commits.
     SELECT c.* INTO v_claim
       FROM public.jas_si_github_installation_claims c
-     WHERE c.installation_id=p_installation_id;
+     WHERE c.installation_id=p_installation_id
+     FOR SHARE;
     IF NOT FOUND THEN
         RETURN false;
     END IF;
