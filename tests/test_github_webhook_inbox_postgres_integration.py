@@ -189,8 +189,10 @@ class GitHubWebhookInboxPostgresTests(unittest.TestCase):
         delivery_id = "it-" + uuid.uuid4().hex
 
         with self.conn.cursor() as cur:
-            # Migration replay runs with the disposable database owner, which
-            # may provision and then impersonate a temporary LOGIN role.
+            # setUp impersonates the NOLOGIN capability role for the existing
+            # inbox tests. Restore the authenticated migration-replay owner
+            # before provisioning a disposable deployment LOGIN.
+            cur.execute("RESET SESSION AUTHORIZATION")
             cur.execute(
                 f'CREATE ROLE "{login_role}" LOGIN NOINHERIT '
                 "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
