@@ -37,7 +37,8 @@ BEGIN
            p_app_id IS NULL OR p_app_id<=0
            OR p_account_id IS NULL OR p_account_id<=0
            OR p_account_login IS NULL
-           OR p_account_login !~ '^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?
+           OR p_account_login !~ '^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$'
+           OR pg_catalog.strpos(p_account_login,'--')>0
            OR p_account_type IS NULL OR p_account_type NOT IN ('User','Organization')
        ))
        OR (p_suspended AND p_repositories<>'[]'::jsonb) THEN
@@ -116,7 +117,8 @@ BEGIN
            OR (v_repo->>'id') !~ '^[1-9][0-9]{0,18}$'
            OR (v_repo->>'id')::numeric>9223372036854775807
            OR (v_repo->>'full_name') IS NULL
-           OR (v_repo->>'full_name') !~ '^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9_.-]{1,100}
+           OR (v_repo->>'full_name') !~ '^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9_.-]{1,100}$'
+           OR pg_catalog.strpos(pg_catalog.split_part(v_repo->>'full_name','/',1),'--')>0
            OR pg_catalog.jsonb_typeof(v_repo->'private')<>'boolean' THEN
             RETURN false;
         END IF;
