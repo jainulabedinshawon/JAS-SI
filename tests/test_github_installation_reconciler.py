@@ -65,8 +65,12 @@ class FakeReconciler(PostgresGitHubInstallationReconciler):
         self.applied.append((installation_id, snapshot, claim_token, reconcile_fence))
         return self._state
 
-    def mark_processed(self, *, delivery_id, claim_token):
-        self.processed.append((delivery_id, claim_token))
+    def mark_processed_verified(self, *, event, snapshot):
+        self.processed.append((event.delivery_id, event.claim_token, snapshot))
+        # The database routine rejects needs_review and any snapshot that does
+        # not match the persisted authoritative Installation/repository state.
+        if self._state[0] == "needs_review":
+            return False
         return self._processed
 
     def mark_failed(self, *, delivery_id, error_code, claim_token, retry_delay_seconds=60):
@@ -85,7 +89,7 @@ class GitHubInstallationReconcilerTests(unittest.TestCase):
         reconciler = FakeReconciler(github)
         reconciler.process_pending_claims()
         result = reconciler.process_batch()
-        self.assertEqual(github.calls, [98765])
+        self.assertEqual(github.calls, [98765, 98765])
         self.assertEqual(reconciler.applied[0][:2], (98765, snapshot))
         self.assertEqual(result, {
             "claimed": 1, "processed": 1, "retry": 0, "lease_lost": 0,
@@ -139,10 +143,10 @@ class GitHubInstallationReconcilerTests(unittest.TestCase):
         reconciler.process_pending_claims()
         result = reconciler.process_batch()
         self.assertEqual(result, {
-            "claimed": 1, "processed": 1, "retry": 0, "lease_lost": 0,
+            "claimed": 1, "processed": 0, "retry": 1, "lease_lost": 0,
         })
         self.assertEqual(len(reconciler.processed), 1)
-        self.assertEqual(reconciler.failed, [])
+        self.assertEqual(reconciler.failed[0][1], "INSTALLATION_SNAPSHOT_NOT_VERIFIED")
 
     def test_expired_lease_is_not_reported_as_processed(self):
         github = FakeGitHub(snapshot=None)
