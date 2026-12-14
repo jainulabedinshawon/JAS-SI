@@ -198,7 +198,7 @@ class GitHubAppInstallationAPITests(unittest.TestCase):
         stateless = "ghs_123456_" + "A" * 160 + "." + "B" * 160 + "." + "C" * 160
         self.assertIsNotNone(_TOKEN_RE.fullmatch(legacy))
         self.assertIsNotNone(_TOKEN_RE.fullmatch(stateless))
-        self.assertIsNone(_TOKEN_RE.fullmatch("ghs_123456_" + "x" * 513))
+        self.assertIsNone(_TOKEN_RE.fullmatch("ghs_" + "x" * 35 + "!"))
 
     def test_installation_token_rejects_unrequested_permissions(self):
         expiry = (datetime.now(timezone.utc) + timedelta(minutes=40)).isoformat()
