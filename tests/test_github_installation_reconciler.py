@@ -66,12 +66,14 @@ class FakeReconciler(PostgresGitHubInstallationReconciler):
         return self._state
 
     def mark_processed_verified(self, *, event, snapshot):
-        self.processed.append((event.delivery_id, event.claim_token, snapshot))
-        # The database routine rejects needs_review and any snapshot that does
-        # not match the persisted authoritative Installation/repository state.
+        # Model the SQL routine: an unverified snapshot does not acknowledge
+        # the delivery and leaves its lease available for bounded retry.
         if self._state[0] not in {"active", "suspended", "revoked"}:
             return False
-        return self._processed
+        if self._processed:
+            self.processed.append((event.delivery_id, event.claim_token, snapshot))
+            return True
+        return False
 
     def mark_failed(self, *, delivery_id, error_code, claim_token, retry_delay_seconds=60):
         self.failed.append((delivery_id, error_code, retry_delay_seconds))
