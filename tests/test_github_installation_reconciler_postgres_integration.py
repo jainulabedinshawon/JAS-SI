@@ -334,6 +334,191 @@ class GitHubInstallationReconcilerPostgresTests(unittest.TestCase):
                 ("pending_reconciliation", claim[2], claim[4]),
             )
 
+    def _insert_processing_delivery(self, installation_id):
+        delivery_id = "delivery-" + uuid.uuid4().hex
+        webhook_token = uuid.uuid4()
+        with psycopg.connect(self.admin_dsn) as conn, conn.cursor() as cur:
+            cur.execute(
+                """INSERT INTO public.jas_si_github_webhook_inbox(
+                     delivery_id,event_name,action,installation_id,raw_body_sha256,
+                     payload,status,attempt_count,processing_started_at,
+                     lease_expires_at,lease_token
+                   ) VALUES (%s,'installation','created',%s,%s,%s::jsonb,
+                             'PROCESSING',1,clock_timestamp(),
+                             clock_timestamp()+interval '120 seconds',%s)""",
+                (
+                    delivery_id, installation_id, b"w" * 32,
+                    json.dumps({"action":"created","installation":{"id":installation_id}}),
+                    webhook_token,
+                ),
+            )
+        return delivery_id, webhook_token
+
+    def _verified_ack(self, delivery_id, webhook_token, fixture, repositories, *, account_login="test-org"):
+        with self._reconciler_connection() as conn, conn.cursor() as cur:
+            cur.execute(
+                """SELECT public.jas_si_github_webhook_mark_processed_verified(
+                     %s,%s,%s,4567,7654321,%s,'Organization',false,false,%s::jsonb
+                   )""",
+                (
+                    delivery_id, webhook_token, fixture["installation_id"],
+                    account_login, json.dumps(repositories),
+                ),
+            )
+            return cur.fetchone()[0]
+
+    def test_out_of_order_webhook_acknowledges_against_prior_authoritative_reconciliation(self):
+        fixture = self._fixture(repository="test-org/repo")
+        claim = self._claim(fixture["installation_id"])
+        repositories = [{
+            "id": str(fixture["repository_id"]),
+            "full_name": "test-org/repo",
+            "private": True,
+        }]
+        self.assertEqual(
+            self._apply(fixture, claim, repositories),
+            ("active", "active", 1),
+        )
+        delivery_id, webhook_token = self._insert_processing_delivery(fixture["installation_id"])
+
+        # The Installation claim was reconciled in an earlier worker cycle.
+        # A later webhook can still be acknowledged only after a fresh exact
+        # GitHub snapshot matches the database-owned state.
+        self.assertIs(
+            self._verified_ack(delivery_id, webhook_token, fixture, repositories),
+            True,
+        )
+        with psycopg.connect(self.admin_dsn) as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT status,processed_at,lease_token FROM public.jas_si_github_webhook_inbox WHERE delivery_id=%s",
+                (delivery_id,),
+            )
+            status, processed_at, lease_token = cur.fetchone()
+        self.assertEqual(status, "PROCESSED")
+        self.assertIsNotNone(processed_at)
+        self.assertIsNone(lease_token)
+
+    def test_verified_webhook_ack_rejects_stale_repository_snapshot(self):
+        fixture = self._fixture(repository="test-org/repo")
+        claim = self._claim(fixture["installation_id"])
+        repositories = [{
+            "id": str(fixture["repository_id"]),
+            "full_name": "test-org/repo",
+            "private": True,
+        }]
+        self._apply(fixture, claim, repositories)
+        delivery_id, webhook_token = self._insert_processing_delivery(fixture["installation_id"])
+        stale = [{
+            "id": str(fixture["repository_id"]),
+            "full_name": "test-org/old-name",
+            "private": True,
+        }]
+        self.assertIs(
+            self._verified_ack(delivery_id, webhook_token, fixture, stale),
+            False,
+        )
+        with psycopg.connect(self.admin_dsn) as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT status,lease_token FROM public.jas_si_github_webhook_inbox WHERE delivery_id=%s",
+                (delivery_id,),
+            )
+            status, lease_token = cur.fetchone()
+        self.assertEqual(status, "PROCESSING")
+        self.assertEqual(lease_token, webhook_token)
+
+    def test_verified_webhook_ack_rejects_needs_review_claim(self):
+        fixture = self._fixture(repository="test-org/repo")
+        claim = self._claim(fixture["installation_id"])
+        repositories = [{
+            "id": str(fixture["repository_id"]),
+            "full_name": "test-org/repo",
+            "private": True,
+        }]
+        self._apply(fixture, claim, repositories)
+        with psycopg.connect(self.admin_dsn) as conn, conn.cursor() as cur:
+            cur.execute(
+                """UPDATE public.jas_si_github_installation_claims
+                      SET status='needs_review'
+                    WHERE installation_id=%s""",
+                (fixture["installation_id"],),
+            )
+        delivery_id, webhook_token = self._insert_processing_delivery(fixture["installation_id"])
+        self.assertIs(
+            self._verified_ack(delivery_id, webhook_token, fixture, repositories),
+            False,
+        )
+
+    def test_verified_ack_rechecks_claim_after_concurrent_state_change(self):
+        fixture = self._fixture(repository="test-org/repo")
+        claim = self._claim(fixture["installation_id"])
+        repositories = [{
+            "id": str(fixture["repository_id"]),
+            "full_name": "test-org/repo",
+            "private": True,
+        }]
+        self._apply(fixture, claim, repositories)
+        delivery_id, webhook_token = self._insert_processing_delivery(fixture["installation_id"])
+        started = threading.Event()
+        worker_pid = []
+
+        with psycopg.connect(self.admin_dsn) as locker, locker.cursor() as cur:
+            cur.execute(
+                """SELECT claim_id FROM public.jas_si_github_installation_claims
+                    WHERE installation_id=%s FOR UPDATE""",
+                (fixture["installation_id"],),
+            )
+
+            def acknowledge():
+                with self._reconciler_connection() as conn, conn.cursor() as worker_cur:
+                    worker_cur.execute("SELECT pg_backend_pid()")
+                    worker_pid.append(worker_cur.fetchone()[0])
+                    started.set()
+                    worker_cur.execute(
+                        """SELECT public.jas_si_github_webhook_mark_processed_verified(
+                             %s,%s,%s,4567,7654321,'test-org','Organization',
+                             false,false,%s::jsonb)""",
+                        (
+                            delivery_id, webhook_token, fixture["installation_id"],
+                            json.dumps(repositories),
+                        ),
+                    )
+                    return worker_cur.fetchone()[0]
+
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                future = pool.submit(acknowledge)
+                self.assertTrue(started.wait(timeout=5), "acknowledgement worker did not start")
+                deadline = time.monotonic() + 5
+                waiting = False
+                while time.monotonic() < deadline:
+                    cur.execute(
+                        """SELECT wait_event_type FROM pg_catalog.pg_stat_activity
+                            WHERE pid=%s""",
+                        (worker_pid[0],),
+                    )
+                    row = cur.fetchone()
+                    if row and row[0] == "Lock":
+                        waiting = True
+                        break
+                    time.sleep(0.02)
+                self.assertTrue(waiting, "acknowledgement did not lock the authoritative claim row")
+                cur.execute(
+                    """UPDATE public.jas_si_github_installation_claims
+                          SET status='needs_review'
+                        WHERE installation_id=%s""",
+                    (fixture["installation_id"],),
+                )
+                locker.commit()
+                self.assertIs(future.result(timeout=5), False)
+
+        with psycopg.connect(self.admin_dsn) as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT status,lease_token FROM public.jas_si_github_webhook_inbox WHERE delivery_id=%s",
+                (delivery_id,),
+            )
+            status, lease_token = cur.fetchone()
+        self.assertEqual(status, "PROCESSING")
+        self.assertEqual(lease_token, webhook_token)
+
     def test_reconciler_login_cannot_read_claim_tables_directly(self):
         fixture = self._fixture()
         with self._reconciler_connection() as conn, conn.cursor() as cur:
