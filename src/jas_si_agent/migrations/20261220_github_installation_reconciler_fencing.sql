@@ -8,7 +8,20 @@ BEGIN
        OR pg_catalog.to_regclass('public.jas_si_github_app_installations') IS NULL
        OR pg_catalog.to_regclass('public.jas_si_github_app_installation_repositories') IS NULL
        OR pg_catalog.to_regclass('public.jas_si_tenants') IS NULL
-       OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='jas_si_agent_task_owner') THEN
+       OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='jas_si_agent_task_owner')
+       OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='jas_si_customer_identity_owner')
+       OR pg_catalog.pg_get_userbyid((
+            SELECT relowner FROM pg_catalog.pg_class
+             WHERE oid='public.jas_si_github_installation_claims'::regclass
+          ))<>'jas_si_customer_identity_owner'
+       OR pg_catalog.pg_get_userbyid((
+            SELECT relowner FROM pg_catalog.pg_class
+             WHERE oid='public.jas_si_github_app_installations'::regclass
+          ))<>'jas_si_agent_task_owner'
+       OR pg_catalog.pg_get_userbyid((
+            SELECT relowner FROM pg_catalog.pg_class
+             WHERE oid='public.jas_si_github_app_installation_repositories'::regclass
+          ))<>'jas_si_agent_task_owner' THEN
         RAISE EXCEPTION 'GitHub Installation reconciliation prerequisites are missing';
     END IF;
 END
@@ -50,9 +63,9 @@ BEGIN
 END
 $legacy_repository_guard$;
 
-CREATE UNIQUE INDEX IF NOT EXISTS jas_si_github_repository_id_global_unique
+CREATE UNIQUE INDEX IF NOT EXISTS jas_si_github_repository_id_active_global_unique
     ON public.jas_si_github_app_installation_repositories(github_repository_id)
-    WHERE github_repository_id IS NOT NULL;
+    WHERE github_repository_id IS NOT NULL AND status='active';
 
 ALTER TABLE public.jas_si_github_installation_claims
     ADD COLUMN IF NOT EXISTS reconcile_attempt_count integer NOT NULL DEFAULT 0,
