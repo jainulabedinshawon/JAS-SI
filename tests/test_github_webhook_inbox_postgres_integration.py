@@ -182,6 +182,82 @@ class GitHubWebhookInboxPostgresTests(unittest.TestCase):
             )
             self.assertIs(cur.fetchone()[0], False)
 
+
+    def test_dedicated_login_can_set_only_webhook_capability_role(self):
+        """A deployment LOGIN can assume only the NOLOGIN webhook capability."""
+        login_role = "jas_si_webhook_test_" + uuid.uuid4().hex[:12]
+        delivery_id = "it-" + uuid.uuid4().hex
+
+        with self.conn.cursor() as cur:
+            # Migration replay runs with the disposable database owner, which
+            # may provision and then impersonate a temporary LOGIN role.
+            cur.execute(
+                f'CREATE ROLE "{login_role}" LOGIN NOINHERIT '
+                "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
+            )
+            cur.execute(
+                f'GRANT jas_si_github_webhook_login TO "{login_role}" '
+                "WITH INHERIT FALSE, SET TRUE, ADMIN FALSE"
+            )
+            cur.execute(f'SET SESSION AUTHORIZATION "{login_role}"')
+            cur.execute(
+                """
+                SELECT session_user::text,current_user::text,
+                       pg_catalog.pg_has_role(
+                           session_user,'jas_si_github_webhook_login','MEMBER'
+                       ),
+                       pg_catalog.pg_has_role(
+                           session_user,'jas_si_runtime','MEMBER'
+                       )
+                """
+            )
+            identity = cur.fetchone()
+            self.assertEqual(identity, (login_role, login_role, True, True))
+
+            # The LOGIN has SET permission only for the webhook capability.
+            cur.execute("SET ROLE jas_si_github_webhook_login")
+            cur.execute("SELECT session_user::text,current_user::text")
+            self.assertEqual(cur.fetchone(), (login_role, "jas_si_github_webhook_login"))
+
+            cur.execute("SAVEPOINT deny_runtime_escalation")
+            with self.assertRaises(psycopg.Error) as escalation:
+                cur.execute("SET ROLE jas_si_runtime")
+            self.assertEqual(escalation.exception.sqlstate, "42501")
+            cur.execute("ROLLBACK TO SAVEPOINT deny_runtime_escalation")
+            cur.execute("RELEASE SAVEPOINT deny_runtime_escalation")
+
+            cur.execute("SAVEPOINT deny_direct_table_read")
+            with self.assertRaises(psycopg.Error) as direct_read:
+                cur.execute(
+                    "SELECT delivery_id FROM public.jas_si_github_webhook_inbox"
+                )
+            self.assertEqual(direct_read.exception.sqlstate, "42501")
+            cur.execute("ROLLBACK TO SAVEPOINT deny_direct_table_read")
+            cur.execute("RELEASE SAVEPOINT deny_direct_table_read")
+
+        # The security-definer routines accept the authenticated session_user
+        # through the intended role chain, without granting table access.
+        self.assertEqual(
+            _receive(self.conn, delivery_id),
+            (delivery_id, "RECEIVED", 0, True),
+        )
+        with self.conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT delivery_id,claim_token
+                  FROM public.jas_si_github_webhook_claim(5,30)
+                 WHERE delivery_id=%s
+                """,
+                (delivery_id,),
+            )
+            claimed = cur.fetchone()
+            self.assertIsNotNone(claimed)
+            cur.execute(
+                "SELECT public.jas_si_github_webhook_mark_processed(%s,%s)",
+                (delivery_id, claimed[1]),
+            )
+            self.assertIs(cur.fetchone()[0], True)
+
     def test_dedicated_webhook_login_cannot_read_inbox_table_directly(self):
         with self.conn.cursor() as cur:
             with self.assertRaises(psycopg.Error) as error:
