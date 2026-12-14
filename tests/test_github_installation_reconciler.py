@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 from jas_si_agent.github_app_api import GitHubAppAPIError
 from jas_si_agent.github_installation_reconciler import (
+    ClaimedInstallation,
     ClaimedWebhook,
     PostgresGitHubInstallationReconciler,
 )
@@ -43,7 +44,6 @@ class FakeReconciler(PostgresGitHubInstallationReconciler):
         self.processed = []
         self.failed = []
         self.applied = []
-        from jas_si_agent.github_installation_reconciler import ClaimedInstallation
         self.pending = (
             ClaimedInstallation(
                 installation_id=98765, attempt_count=1, claim_token=uuid.uuid4(),
@@ -129,6 +129,7 @@ class GitHubInstallationReconcilerTests(unittest.TestCase):
         result = reconciler.process_pending_claims()
         self.assertEqual(result, {"claimed": 1, "reconciled": 0, "retry": 1})
         self.assertEqual(reconciler.failed, [])
+        self.assertEqual(reconciler.pending_failed[1], "GITHUB_API_UNAVAILABLE")
 
     def test_terminal_needs_review_claim_is_processed_without_reactivation(self):
         github = FakeGitHub(snapshot=None)
