@@ -288,6 +288,52 @@ class GitHubInstallationReconcilerPostgresTests(unittest.TestCase):
     def test_failure_rechecks_lease_after_waiting_for_claim_row_lock(self):
         self._assert_lease_expiry_after_lock_wait(apply=False)
 
+    def test_repository_snapshot_apply_rolls_back_all_rows_on_late_invalid_entry(self):
+        fixture = self._fixture()
+        claim = self._claim(fixture["installation_id"])
+
+        # The first repository is valid and is written before the second
+        # entry fails bigint validation. The function call must remain atomic:
+        # neither the Installation upsert nor the first repository may persist.
+        repositories = [
+            {
+                "id": str(fixture["repository_id"]),
+                "full_name": "test-org/valid-first",
+                "private": False,
+            },
+            {
+                "id": "9223372036854775808",
+                "full_name": "test-org/invalid-late",
+                "private": False,
+            },
+        ]
+        with self.assertRaises(psycopg.errors.InvalidParameterValue):
+            self._apply(fixture, claim, repositories)
+
+        with psycopg.connect(self.admin_dsn) as conn, conn.cursor() as cur:
+            cur.execute(
+                """SELECT count(*) FROM public.jas_si_github_app_installations
+                    WHERE installation_id=%s""",
+                (fixture["installation_id"],),
+            )
+            self.assertEqual(cur.fetchone()[0], 0)
+            cur.execute(
+                """SELECT count(*) FROM public.jas_si_github_app_installation_repositories
+                    WHERE installation_id=%s""",
+                (fixture["installation_id"],),
+            )
+            self.assertEqual(cur.fetchone()[0], 0)
+            cur.execute(
+                """SELECT status,reconcile_claim_token,reconcile_fence
+                     FROM public.jas_si_github_installation_claims
+                    WHERE installation_id=%s""",
+                (fixture["installation_id"],),
+            )
+            self.assertEqual(
+                cur.fetchone(),
+                ("pending_reconciliation", claim[2], claim[4]),
+            )
+
     def test_reconciler_login_cannot_read_claim_tables_directly(self):
         fixture = self._fixture()
         with self._reconciler_connection() as conn, conn.cursor() as cur:
