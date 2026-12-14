@@ -137,7 +137,7 @@ class GitHubInstallationReconcilerTests(unittest.TestCase):
         self.assertEqual(reconciler.failed, [])
         self.assertEqual(reconciler.pending_failed[1], "GITHUB_API_UNAVAILABLE")
 
-    def test_terminal_needs_review_claim_is_processed_without_reactivation(self):
+    def test_terminal_needs_review_claim_is_not_acknowledged_without_verified_snapshot(self):
         github = FakeGitHub(snapshot=None)
         reconciler = FakeReconciler(
             github, state=("needs_review", "UNCHANGED", 0)
@@ -147,7 +147,7 @@ class GitHubInstallationReconcilerTests(unittest.TestCase):
         self.assertEqual(result, {
             "claimed": 1, "processed": 0, "retry": 1, "lease_lost": 0,
         })
-        self.assertEqual(len(reconciler.processed), 1)
+        self.assertEqual(reconciler.processed, [])
         self.assertEqual(reconciler.failed[0][1], "INSTALLATION_SNAPSHOT_NOT_VERIFIED")
 
     def test_expired_lease_is_not_reported_as_processed(self):
