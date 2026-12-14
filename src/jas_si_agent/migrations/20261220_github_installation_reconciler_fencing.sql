@@ -381,11 +381,14 @@ BEGIN
                 USING ERRCODE='23505';
         END IF;
 
-        -- Repository ID is immutable across GitHub renames. Retire the old
-        -- name for this same Installation/tenant before inserting its current
-        -- authoritative name; never permit cross-tenant reassignment.
+        -- Repository ID is immutable across GitHub renames. Update the
+        -- existing row in place: the tenant/name unique index is case-insensitive
+        -- and includes revoked rows, so revoke+insert breaks case-only renames.
+        -- The immutable ID and installation/tenant predicates prevent reassignment.
         UPDATE public.jas_si_github_app_installation_repositories existing
-           SET status='revoked',verified_at=NULL,updated_at=v_now
+           SET repository_full_name=v_repo_name,status='active',
+               verified_at=v_now,is_private=(v_repo->>'private')::boolean,
+               updated_at=v_now
          WHERE existing.github_repository_id=v_repo_id
            AND existing.installation_id=p_installation_id
            AND existing.tenant_id=v_claim.tenant_id
