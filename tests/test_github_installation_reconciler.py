@@ -69,7 +69,7 @@ class FakeReconciler(PostgresGitHubInstallationReconciler):
         self.processed.append((event.delivery_id, event.claim_token, snapshot))
         # The database routine rejects needs_review and any snapshot that does
         # not match the persisted authoritative Installation/repository state.
-        if self._state[0] == "needs_review":
+        if self._state[0] not in {"active", "suspended", "revoked"}:
             return False
         return self._processed
 
@@ -151,7 +151,7 @@ class GitHubInstallationReconcilerTests(unittest.TestCase):
     def test_expired_lease_is_not_reported_as_processed(self):
         github = FakeGitHub(snapshot=None)
         reconciler = FakeReconciler(
-            github, state=("revoked", "revoked", 0), processed=False
+            github, state=("revoked", "revoked", 0), processed=False, failed=False
         )
         reconciler.process_pending_claims()
         result = reconciler.process_batch()
