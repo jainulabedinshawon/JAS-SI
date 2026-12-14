@@ -52,6 +52,29 @@ class GitHubInstallationReconcilerFencingMigrationTests(unittest.TestCase):
             sql,
         )
 
+    def test_repository_identity_is_persisted_and_rename_is_tenant_fenced(self):
+        sql = MIGRATION.read_text(encoding="utf-8").lower()
+        self.assertIn(
+            "github_repository_id,is_private,updated_at",
+            sql,
+        )
+        self.assertIn(
+            "v_repo_id,(v_repo->>'private')::boolean,v_now",
+            sql,
+        )
+        self.assertIn(
+            "existing.github_repository_id=v_repo_id",
+            sql,
+        )
+        self.assertIn(
+            "existing.tenant_id<>v_claim.tenant_id",
+            sql,
+        )
+        self.assertIn(
+            "set status='revoked',verified_at=null,updated_at=v_now",
+            sql,
+        )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
