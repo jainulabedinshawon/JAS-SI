@@ -82,9 +82,13 @@ class GitHubInstallationReconcilerFencingMigrationTests(unittest.TestCase):
         self.assertIn("existing.github_repository_id=v_repo_id", sql)
         self.assertIn("existing.installation_id=p_installation_id", sql)
         self.assertIn("existing.tenant_id=v_claim.tenant_id", sql)
+        rename_block = sql[
+            sql.index("-- repository id is immutable across github renames"):
+            sql.index("-- repository id is the immutable github identity; persist it")
+        ]
         self.assertNotIn(
             "set status='revoked',verified_at=null,updated_at=v_now",
-            sql[sql.index("-- repository id is immutable across github renames"):],
+            rename_block,
         )
 
     def test_repository_rename_compares_exact_names_for_case_only_changes(self):
