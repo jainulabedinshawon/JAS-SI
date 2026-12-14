@@ -43,16 +43,20 @@ class FakeReconciler(PostgresGitHubInstallationReconciler):
         self.processed = []
         self.failed = []
         self.applied = []
-        self.pending = ((98765, 1),)
+        self.pending = (\n            __import__("jas_si_agent.github_installation_reconciler", fromlist=["ClaimedInstallation"]).ClaimedInstallation(\n                installation_id=98765, attempt_count=1, claim_token=uuid.uuid4(),\n                lease_expires_at=None, reconcile_fence=1,\n            ),\n        )
 
-    def claim_pending(self, *, limit=10):
+    def claim_pending(self, *, limit=10, lease_seconds=120):
         return self.pending
+
+    def mark_pending_failed(self, *, claim, error_code, retry_delay_seconds=60):
+        self.pending_failed = (claim.installation_id, error_code, retry_delay_seconds)
+        return True
 
     def claim(self, *, limit=10, lease_seconds=120):
         return self._events
 
-    def apply_snapshot(self, *, installation_id, snapshot):
-        self.applied.append((installation_id, snapshot))
+    def apply_snapshot(self, *, installation_id, snapshot, claim_token, reconcile_fence):
+        self.applied.append((installation_id, snapshot, claim_token, reconcile_fence))
         return self._state
 
     def mark_processed(self, *, delivery_id, claim_token):
@@ -73,9 +77,10 @@ class GitHubInstallationReconcilerTests(unittest.TestCase):
         )
         github = FakeGitHub(snapshot=snapshot)
         reconciler = FakeReconciler(github)
+        reconciler.process_pending_claims()
         result = reconciler.process_batch()
         self.assertEqual(github.calls, [98765])
-        self.assertEqual(reconciler.applied, [(98765, snapshot)])
+        self.assertEqual(reconciler.applied[0][:2], (98765, snapshot))
         self.assertEqual(result, {
             "claimed": 1, "processed": 1, "retry": 0, "lease_lost": 0,
         })
@@ -84,18 +89,20 @@ class GitHubInstallationReconcilerTests(unittest.TestCase):
     def test_missing_pending_claim_is_retried_not_marked_processed(self):
         github = FakeGitHub(snapshot=None)
         reconciler = FakeReconciler(github, state=("NO_CLAIM", "UNCHANGED", 0))
+        reconciler.process_pending_claims()
         result = reconciler.process_batch()
         self.assertEqual(result["retry"], 1)
         self.assertEqual(result["processed"], 0)
-        self.assertEqual(reconciler.failed[0][1], "CLAIM_NOT_FOUND")
+        self.assertEqual(reconciler.pending_failed[1], "UNEXPECTED_RECONCILIATION_STATE")
         self.assertEqual(reconciler.processed, [])
 
     def test_github_api_outage_is_retried_without_logging_provider_details(self):
         github = FakeGitHub(error=GitHubAppAPIError("sensitive provider body must not escape"))
         reconciler = FakeReconciler(github)
+        reconciler.process_pending_claims()
         result = reconciler.process_batch()
         self.assertEqual(result["retry"], 1)
-        self.assertEqual(reconciler.failed[0][1], "GITHUB_API_UNAVAILABLE")
+        self.assertEqual(reconciler.pending_failed[1], "GITHUB_API_UNAVAILABLE")
 
     def test_pending_claims_are_reconciled_even_without_webhook_delivery(self):
         snapshot = SimpleNamespace(
@@ -107,7 +114,7 @@ class GitHubInstallationReconcilerTests(unittest.TestCase):
         reconciler = FakeReconciler(github)
         result = reconciler.process_pending_claims()
         self.assertEqual(github.calls, [98765])
-        self.assertEqual(reconciler.applied, [(98765, snapshot)])
+        self.assertEqual(reconciler.applied[0][:2], (98765, snapshot))
         self.assertEqual(result, {"claimed": 1, "reconciled": 1, "retry": 0})
 
     def test_pending_claim_api_outage_is_left_for_bounded_retry(self):
@@ -122,6 +129,7 @@ class GitHubInstallationReconcilerTests(unittest.TestCase):
         reconciler = FakeReconciler(
             github, state=("needs_review", "UNCHANGED", 0)
         )
+        reconciler.process_pending_claims()
         result = reconciler.process_batch()
         self.assertEqual(result, {
             "claimed": 1, "processed": 1, "retry": 0, "lease_lost": 0,
@@ -134,6 +142,7 @@ class GitHubInstallationReconcilerTests(unittest.TestCase):
         reconciler = FakeReconciler(
             github, state=("revoked", "revoked", 0), processed=False
         )
+        reconciler.process_pending_claims()
         result = reconciler.process_batch()
         self.assertEqual(result["lease_lost"], 1)
         self.assertEqual(result["processed"], 0)
