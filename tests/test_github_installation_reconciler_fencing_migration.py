@@ -84,7 +84,7 @@ class GitHubInstallationReconcilerFencingMigrationTests(unittest.TestCase):
         self.assertIn("existing.tenant_id=v_claim.tenant_id", sql)
         rename_block = sql[
             sql.index("-- repository id is immutable across github renames"):
-            sql.index("-- repository id is the immutable github identity; persist it")
+            sql.index("if v_repo_updated=0 then")
         ]
         self.assertNotIn(
             "set status='revoked',verified_at=null,updated_at=v_now",
