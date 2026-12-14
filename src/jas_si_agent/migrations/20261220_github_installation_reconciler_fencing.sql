@@ -371,12 +371,22 @@ BEGIN
               FROM public.jas_si_github_app_installation_repositories existing
              WHERE existing.github_repository_id=v_repo_id
                AND (existing.installation_id<>p_installation_id
-                    OR existing.tenant_id<>v_claim.tenant_id
-                    OR pg_catalog.lower(existing.repository_full_name)<>pg_catalog.lower(v_repo_name))
+                    OR existing.tenant_id<>v_claim.tenant_id)
         ) THEN
-            RAISE EXCEPTION 'GitHub repository ID is already associated with another tenant, Installation, or name'
+            RAISE EXCEPTION 'GitHub repository ID is already associated with another tenant or Installation'
                 USING ERRCODE='23505';
         END IF;
+
+        -- Repository ID is immutable across GitHub renames. Retire the old
+        -- name for this same Installation/tenant before inserting its current
+        -- authoritative name; never permit cross-tenant reassignment.
+        UPDATE public.jas_si_github_app_installation_repositories existing
+           SET status='revoked',verified_at=NULL,updated_at=v_now
+         WHERE existing.github_repository_id=v_repo_id
+           AND existing.installation_id=p_installation_id
+           AND existing.tenant_id=v_claim.tenant_id
+           AND pg_catalog.lower(existing.repository_full_name)<>pg_catalog.lower(v_repo_name)
+           AND existing.status='active';
 
         -- Repository ID is the immutable GitHub identity; persist it on both
         -- insert and update, including the repository privacy flag.
