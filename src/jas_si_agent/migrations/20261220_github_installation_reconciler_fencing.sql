@@ -32,6 +32,28 @@ BEGIN
 END
 $role$;
 
+ALTER TABLE public.jas_si_github_app_installation_repositories
+    ADD COLUMN IF NOT EXISTS github_repository_id bigint,
+    ADD COLUMN IF NOT EXISTS is_private boolean;
+
+-- Do not silently bless pre-existing active bindings that lack an immutable
+-- GitHub repository ID. Such rows must be independently reconciled first.
+DO $legacy_repository_guard$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+          FROM public.jas_si_github_app_installation_repositories
+         WHERE status='active' AND github_repository_id IS NULL
+    ) THEN
+        RAISE EXCEPTION 'Active GitHub repository bindings require verified repository IDs before fencing migration';
+    END IF;
+END
+$legacy_repository_guard$;
+
+CREATE UNIQUE INDEX IF NOT EXISTS jas_si_github_repository_id_global_unique
+    ON public.jas_si_github_app_installation_repositories(github_repository_id)
+    WHERE github_repository_id IS NOT NULL;
+
 ALTER TABLE public.jas_si_github_installation_claims
     ADD COLUMN IF NOT EXISTS reconcile_attempt_count integer NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS reconcile_next_attempt_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
@@ -317,7 +339,8 @@ BEGIN
            OR (v_repo->>'id') !~ '^[1-9][0-9]{0,18}$'
            OR (v_repo->>'full_name') IS NULL
            OR (v_repo->>'full_name') !~ '^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9_.-]{1,100}$'
-           OR pg_catalog.jsonb_typeof(v_repo->'private')<>'boolean' THEN
+           OR pg_catalog.jsonb_typeof(v_repo->'private')<>'boolean'
+           OR (v_repo->>'id')::numeric>9223372036854775807 THEN
             RAISE EXCEPTION 'Invalid repository in authoritative GitHub snapshot'
                 USING ERRCODE='22023';
         END IF;
