@@ -76,5 +76,21 @@ class GitHubInstallationReconcilerFencingMigrationTests(unittest.TestCase):
         )
 
 
+    def test_repository_rename_compares_exact_names_for_case_only_changes(self):
+        sql = MIGRATION.read_text(encoding="utf-8").lower()
+        self.assertIn(
+            "and existing.repository_full_name<>v_repo_name",
+            sql,
+        )
+        self.assertIn(
+            "where incoming.value->>'full_name'=r.repository_full_name",
+            sql,
+        )
+        self.assertNotIn(
+            "lower(existing.repository_full_name)<>lower(v_repo_name)",
+            sql,
+        )
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
