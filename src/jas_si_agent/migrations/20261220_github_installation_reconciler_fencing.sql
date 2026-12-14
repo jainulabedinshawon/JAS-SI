@@ -33,9 +33,45 @@ END
 $role$;
 
 ALTER TABLE public.jas_si_github_installation_claims
+    ADD COLUMN IF NOT EXISTS reconcile_attempt_count integer NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS reconcile_next_attempt_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
+    ADD COLUMN IF NOT EXISTS reconcile_exhausted_at timestamptz,
+    ADD COLUMN IF NOT EXISTS reconciled_at timestamptz,
     ADD COLUMN IF NOT EXISTS reconcile_claim_token uuid,
     ADD COLUMN IF NOT EXISTS reconcile_lease_expires_at timestamptz,
     ADD COLUMN IF NOT EXISTS reconcile_fence bigint NOT NULL DEFAULT 0;
+
+-- The original Mainline claim migration intentionally allowed only pending
+-- claims. Reconciliation now needs terminal states as well.
+DO $status_constraint$
+DECLARE v_constraint record;
+BEGIN
+    FOR v_constraint IN
+        SELECT conname
+          FROM pg_catalog.pg_constraint
+         WHERE conrelid='public.jas_si_github_installation_claims'::regclass
+           AND contype='c'
+           AND pg_catalog.pg_get_constraintdef(oid) ILIKE '%status%'
+           AND pg_catalog.pg_get_constraintdef(oid) ILIKE '%pending_reconciliation%'
+    LOOP
+        EXECUTE pg_catalog.format(
+            'ALTER TABLE public.jas_si_github_installation_claims DROP CONSTRAINT %I',
+            v_constraint.conname
+        );
+    END LOOP;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_constraint
+         WHERE conrelid='public.jas_si_github_installation_claims'::regclass
+           AND conname='jas_si_github_installation_claims_reconcile_status_check'
+    ) THEN
+        ALTER TABLE public.jas_si_github_installation_claims
+            ADD CONSTRAINT jas_si_github_installation_claims_reconcile_status_check
+            CHECK (status IN (
+                'pending_reconciliation','active','revoked','suspended','needs_review'
+            ));
+    END IF;
+END
+$status_constraint$;
 
 DO $constraint$
 BEGIN
@@ -161,7 +197,6 @@ DECLARE
     v_repo_count integer:=0;
     v_repo_id bigint;
     v_repo_name text;
-    v_private boolean;
     v_now timestamptz:=pg_catalog.clock_timestamp();
 BEGIN
     IF NOT pg_catalog.pg_has_role(session_user,'jas_si_github_reconciler','MEMBER') THEN
@@ -288,14 +323,10 @@ BEGIN
         END IF;
         v_repo_id:=(v_repo->>'id')::bigint;
         v_repo_name:=v_repo->>'full_name';
-        v_private:=(v_repo->>'private')::boolean;
-
         INSERT INTO public.jas_si_github_app_installation_repositories(
-            installation_id,tenant_id,repository_full_name,status,verified_at,
-            github_repository_id,is_private,updated_at
+            installation_id,tenant_id,repository_full_name,status,verified_at,updated_at
         ) VALUES (
-            p_installation_id,v_claim.tenant_id,v_repo_name,'active',v_now,
-            v_repo_id,v_private,v_now
+            p_installation_id,v_claim.tenant_id,v_repo_name,'active',v_now,v_now
         ) ON CONFLICT (installation_id,repository_full_name) DO UPDATE
           SET status='active',verified_at=EXCLUDED.verified_at,
               github_repository_id=EXCLUDED.github_repository_id,
