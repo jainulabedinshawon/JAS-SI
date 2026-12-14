@@ -45,7 +45,7 @@ class GitHubInstallationReconcilerFencingMigrationTests(unittest.TestCase):
     def test_reconciler_is_a_non_login_capability_and_has_no_table_grants(self):
         sql = MIGRATION.read_text(encoding="utf-8").lower()
         self.assertIn("create role jas_si_github_reconciler", sql)
-        self.assertIn("nologin noinher it", sql.replace("noinherit", "noinherit"))
+        self.assertIn("nologin noinherit", sql)
         self.assertIn("grant execute on function public.jas_si_github_installation_reconcile_apply", sql)
         self.assertNotIn(
             "grant select,insert,update,delete on public.jas_si_github_installation_claims to jas_si_github_reconciler",
