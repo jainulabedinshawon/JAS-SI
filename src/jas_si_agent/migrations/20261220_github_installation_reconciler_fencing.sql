@@ -159,7 +159,7 @@ GRANT CREATE ON SCHEMA public TO jas_si_agent_task_owner;
 SET LOCAL ROLE jas_si_agent_task_owner;
 
 DROP FUNCTION IF EXISTS public.jas_si_github_installation_claim_pending(integer);
-CREATE FUNCTION public.jas_si_github_installation_claim_pending(
+CREATE OR REPLACE FUNCTION public.jas_si_github_installation_claim_pending(
     p_limit integer DEFAULT 10,
     p_lease_seconds integer DEFAULT 120
 ) RETURNS TABLE(
@@ -222,7 +222,7 @@ $function$;
 DROP FUNCTION IF EXISTS public.jas_si_github_installation_reconcile_apply(
     bigint,bigint,bigint,text,text,boolean,boolean,jsonb
 );
-CREATE FUNCTION public.jas_si_github_installation_reconcile_apply(
+CREATE OR REPLACE FUNCTION public.jas_si_github_installation_reconcile_apply(
     p_installation_id bigint,
     p_claim_token uuid,
     p_reconcile_fence bigint,
