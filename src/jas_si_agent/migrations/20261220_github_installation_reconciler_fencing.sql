@@ -393,8 +393,7 @@ BEGIN
          WHERE existing.github_repository_id=v_repo_id
            AND existing.installation_id=p_installation_id
            AND existing.tenant_id=v_claim.tenant_id
-           AND existing.repository_full_name<>v_repo_name
-           AND existing.status='active';
+           AND existing.repository_full_name<>v_repo_name;
         GET DIAGNOSTICS v_repo_updated=ROW_COUNT;
 
         -- A renamed repository was updated in place above. Do not insert a
