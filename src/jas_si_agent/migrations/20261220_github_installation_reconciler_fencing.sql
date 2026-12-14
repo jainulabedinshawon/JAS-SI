@@ -58,6 +58,9 @@ REVOKE CREATE ON SCHEMA public FROM jas_si_agent_task_owner;
 
 -- Do not silently bless pre-existing active bindings that lack an immutable
 -- GitHub repository ID. Such rows must be independently reconciled first.
+-- FORCE RLS and table ACLs require the owning capability role for this read.
+GRANT CREATE ON SCHEMA public TO jas_si_agent_task_owner;
+SET LOCAL ROLE jas_si_agent_task_owner;
 DO $legacy_repository_guard$
 BEGIN
     IF EXISTS (
@@ -69,6 +72,8 @@ BEGIN
     END IF;
 END
 $legacy_repository_guard$;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA public FROM jas_si_agent_task_owner;
 
 GRANT CREATE ON SCHEMA public TO jas_si_customer_identity_owner;
 SET LOCAL ROLE jas_si_customer_identity_owner;
