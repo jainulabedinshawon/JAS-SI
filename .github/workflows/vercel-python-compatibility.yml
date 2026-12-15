@@ -22,6 +22,7 @@ on:
   pull_request:
     branches:
       - main
+      - fix/mainline-fenced-installation-reconciler-v2
     paths:
       - "README.md"
       - "THIRD_PARTY_NOTICES.md"
