@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import unittest
 import uuid
+from unittest.mock import patch
 from types import SimpleNamespace
 
 from jas_si_agent.github_app_api import GitHubAppAPIError
@@ -9,6 +10,8 @@ from jas_si_agent.github_installation_reconciler import (
     ClaimedInstallation,
     ClaimedWebhook,
     PostgresGitHubInstallationReconciler,
+    GitHubReconcilerSettings,
+    main,
 )
 
 
@@ -81,6 +84,24 @@ class FakeReconciler(PostgresGitHubInstallationReconciler):
 
 
 class GitHubInstallationReconcilerTests(unittest.TestCase):
+    def test_healthcheck_cli_validates_database_and_exits_without_polling(self):
+        settings = GitHubReconcilerSettings(
+            app_id=123456, private_key_pem=b"not-used-by-healthcheck",
+            database_url="postgresql://redacted", poll_seconds=15,
+        )
+        reconciler = unittest.mock.Mock()
+        with patch(
+            "jas_si_agent.github_installation_reconciler.GitHubReconcilerSettings.from_env",
+            return_value=settings,
+        ), patch(
+            "jas_si_agent.github_installation_reconciler.build_reconciler",
+            return_value=reconciler,
+        ):
+            main(["--healthcheck"])
+        reconciler.healthcheck.assert_called_once_with()
+        reconciler.process_pending_claims.assert_not_called()
+        reconciler.process_batch.assert_not_called()
+
     def test_webhook_is_only_a_wakeup_and_github_snapshot_is_applied(self):
         snapshot = SimpleNamespace(
             app_id=123456, account_id=7654321,
