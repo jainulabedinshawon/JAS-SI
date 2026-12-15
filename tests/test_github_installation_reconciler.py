@@ -158,7 +158,8 @@ class GitHubInstallationReconcilerTests(unittest.TestCase):
             state=("needs_review", "active", 1))
         result = reconciler.process_pending_claims()
         self.assertEqual(result, {"claimed": 1, "reconciled": 0,
-            "needs_review": 1, "retry": 0})
+            "needs_review": 1, "retry": 0, "lease_lost": 0,
+            "retry_recording_failed": 0})
         self.assertEqual(reconciler._last_reconciled_installations, set())
 
     def test_pending_claim_api_outage_is_left_for_bounded_retry(self):
