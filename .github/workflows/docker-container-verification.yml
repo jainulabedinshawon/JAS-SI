@@ -65,6 +65,54 @@ jobs:
           reconciler_cmd="$(docker image inspect jas-si-github-reconciler:ci --format '{{json .Config.Cmd}}')"
           [[ "$reconciler_cmd" == *"github_installation_reconciler"* ]]
 
+      - name: Run reconciler image healthcheck against isolated PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          network="jas-si-reconciler-ci"
+          database="jas-si-reconciler-postgres"
+          password="ci-only-reconciler-password"
+          cleanup() {
+            docker rm -f "${database}" >/dev/null 2>&1 || true
+            docker network rm "${network}" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          docker network create "${network}"
+          docker run -d \
+            --name "${database}" \
+            --network "${network}" \
+            --network-alias postgres \
+            -e POSTGRES_PASSWORD="${password}" \
+            postgres:16-alpine
+
+          ready=false
+          for attempt in $(seq 1 30); do
+            if docker exec "${database}" pg_isready -U postgres >/dev/null 2>&1; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          test "${ready}" = "true"
+
+          docker exec "${database}" psql -v ON_ERROR_STOP=1 -U postgres \
+            -c "CREATE ROLE jas_si_github_reconciler NOLOGIN;" \
+            -c "CREATE ROLE jas_si_github_reconciler_login LOGIN PASSWORD '${password}';" \
+            -c "GRANT jas_si_github_reconciler TO jas_si_github_reconciler_login;"
+
+          # Generate a CI-only key: the container validates PEM/RSA configuration
+          # but --healthcheck makes no outbound GitHub request or state mutation.
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out /tmp/jas-si-ci-github-app.pem
+          private_key_b64="$(base64 -w0 /tmp/jas-si-ci-github-app.pem)"
+          docker run --rm --network "${network}" \
+            -e JAS_SI_GITHUB_APP_ID=123456 \
+            -e JAS_SI_GITHUB_APP_PRIVATE_KEY_B64="${private_key_b64}" \
+            -e JAS_SI_GITHUB_RECONCILER_DATABASE_URL="postgresql://jas_si_github_reconciler_login:${password}@postgres:5432/postgres" \
+            jas-si-github-reconciler:ci --healthcheck
+          rm -f /tmp/jas-si-ci-github-app.pem
+          echo "PASS: built reconciler image completed its real PostgreSQL LOGIN/capability healthcheck."
+
       - name: Verify Worker and Verifier image users and entrypoints
         shell: bash
         run: |
