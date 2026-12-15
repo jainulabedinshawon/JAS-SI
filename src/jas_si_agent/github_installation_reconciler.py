@@ -102,14 +102,24 @@ class PostgresGitHubInstallationReconciler:
             raise
 
     def healthcheck(self) -> None:
-        """Verify the dedicated database LOGIN and capability role are usable."""
+        """Verify the configured database connection uses a valid LOGIN role."""
         conn = self._connect()
         try:
             with conn.cursor() as cur:
-                cur.execute("SELECT 1")
+                cur.execute(
+                    """SELECT session_user, current_user,
+                              (SELECT rolcanlogin FROM pg_catalog.pg_roles
+                               WHERE rolname = session_user)"""
+                )
                 row = cur.fetchone()
-                if not row or row[0] != 1:
-                    raise RuntimeError("GitHub reconciler database readiness check failed")
+                if (
+                    not row
+                    or not row[0]
+                    or not row[2]
+                ):
+                    raise RuntimeError(
+                        "GitHub reconciler database LOGIN readiness check failed"
+                    )
         finally:
             conn.close()
 
@@ -342,7 +352,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="JAS-SI GitHub Installation reconciler")
     parser.add_argument(
         "--healthcheck", action="store_true",
-        help="verify the dedicated PostgreSQL LOGIN and capability role, then exit",
+        help="verify the configured PostgreSQL LOGIN identity, then exit",
     )
     args = parser.parse_args(argv)
 
