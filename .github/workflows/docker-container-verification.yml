@@ -12,6 +12,8 @@ on:
       - "Dockerfile.broker"
       - "Dockerfile.worker"
       - "Dockerfile.verifier"
+      - "Dockerfile.github-reconciler"
+      - "pyproject.toml"
       - "src/jas_si_agent/**"
       - ".github/workflows/docker-container-verification.yml"
 
@@ -51,6 +53,17 @@ jobs:
 
       - name: Build isolated Agent Verifier image
         run: docker build --pull -f Dockerfile.verifier -t jas-si-verifier:ci .
+
+      - name: Build isolated GitHub Installation reconciler image
+        run: docker build --pull -f Dockerfile.github-reconciler -t jas-si-github-reconciler:ci .
+
+      - name: Verify GitHub Installation reconciler image user and entrypoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(docker image inspect jas-si-github-reconciler:ci --format '{{.Config.User}}')" = "10001:10001"
+          reconciler_cmd="$(docker image inspect jas-si-github-reconciler:ci --format '{{json .Config.Cmd}}')"
+          [[ "$reconciler_cmd" == *"github_installation_reconciler"* ]]
 
       - name: Verify Worker and Verifier image users and entrypoints
         shell: bash
