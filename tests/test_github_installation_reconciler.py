@@ -193,5 +193,48 @@ class GitHubInstallationReconcilerTests(unittest.TestCase):
         self.assertEqual(result["processed"], 0)
 
 
+
+    def test_pending_retry_false_result_is_reported_as_lease_lost(self):
+        class LostLeaseReconciler(FakeReconciler):
+            def mark_pending_failed(self, *, claim, error_code, retry_delay_seconds=60):
+                return False
+
+        github = FakeGitHub(error=GitHubAppAPIError("provider unavailable"))
+        reconciler = LostLeaseReconciler(github)
+        result = reconciler.process_pending_claims()
+        self.assertEqual(result["retry"], 0)
+        self.assertEqual(result["lease_lost"], 1)
+        self.assertEqual(result["retry_recording_failed"], 0)
+
+    def test_pending_retry_recording_exception_does_not_abort_later_claims(self):
+        class TwoClaimReconciler(FakeReconciler):
+            def __init__(self, github):
+                super().__init__(github)
+                self.pending = (
+                    self.pending[0],
+                    ClaimedInstallation(
+                        installation_id=98766, attempt_count=1,
+                        claim_token=uuid.uuid4(), lease_expires_at=None,
+                        reconcile_fence=2,
+                    ),
+                )
+                self.retry_calls = 0
+
+            def mark_pending_failed(self, *, claim, error_code, retry_delay_seconds=60):
+                self.retry_calls += 1
+                if self.retry_calls == 1:
+                    raise RuntimeError("database acknowledgement unavailable")
+                return True
+
+        github = FakeGitHub(error=GitHubAppAPIError("provider unavailable"))
+        reconciler = TwoClaimReconciler(github)
+        result = reconciler.process_pending_claims()
+        self.assertEqual(result["claimed"], 2)
+        self.assertEqual(result["retry"], 1)
+        self.assertEqual(result["retry_recording_failed"], 1)
+        self.assertEqual(result["lease_lost"], 0)
+        self.assertEqual(reconciler.retry_calls, 2)
+        self.assertEqual(github.calls, [98765, 98766])
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
