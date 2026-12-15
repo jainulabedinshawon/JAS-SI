@@ -176,9 +176,26 @@ class PostgresGitHubInstallationReconciler:
         except Exception:
             raise RuntimeError("Fenced GitHub Installation retry could not be recorded") from None
 
+    def _record_pending_retry(self, *, claim: ClaimedInstallation, error_code: str,
+                              counts: dict[str, int]) -> None:
+        """Record a fenced retry without letting one failed acknowledgement abort a batch."""
+        try:
+            recorded = self.mark_pending_failed(claim=claim, error_code=error_code)
+        except Exception:
+            counts["retry_recording_failed"] += 1
+            return
+        if recorded:
+            counts["retry"] += 1
+        else:
+            # A false result means the lease/fence is no longer owned by this worker.
+            counts["lease_lost"] += 1
+
     def process_pending_claims(self, *, limit: int = 10) -> dict[str, int]:
         claimed = self.claim_pending(limit=limit)
-        counts = {"claimed": len(claimed), "reconciled": 0, "needs_review": 0, "retry": 0}
+        counts = {
+            "claimed": len(claimed), "reconciled": 0, "needs_review": 0,
+            "retry": 0, "lease_lost": 0, "retry_recording_failed": 0,
+        }
         self._last_reconciled_installations = set()
         for claim in claimed:
             try:
@@ -193,18 +210,18 @@ class PostgresGitHubInstallationReconciler:
                 elif state[0] == "needs_review":
                     counts["needs_review"] += 1
                 else:
-                    counts["retry"] += 1
-                    self.mark_pending_failed(claim=claim, error_code="UNEXPECTED_RECONCILIATION_STATE")
+                    self._record_pending_retry(
+                        claim=claim, error_code="UNEXPECTED_RECONCILIATION_STATE", counts=counts
+                    )
             except GitHubAppAPIError:
-                counts["retry"] += 1
-                self.mark_pending_failed(claim=claim, error_code="GITHUB_API_UNAVAILABLE")
+                self._record_pending_retry(
+                    claim=claim, error_code="GITHUB_API_UNAVAILABLE", counts=counts
+                )
             except Exception:
                 # Do not log provider responses, claim tokens, private keys, or DSNs.
-                counts["retry"] += 1
-                try:
-                    self.mark_pending_failed(claim=claim, error_code="RECONCILIATION_FAILED")
-                except Exception:
-                    pass
+                self._record_pending_retry(
+                    claim=claim, error_code="RECONCILIATION_FAILED", counts=counts
+                )
         return counts
 
     def apply_snapshot(self, *, installation_id: int, snapshot, claim_token, reconcile_fence: int) -> tuple[str, str, int]:
@@ -285,9 +302,30 @@ class PostgresGitHubInstallationReconciler:
         except Exception:
             raise RuntimeError("GitHub webhook retry state could not be recorded") from None
 
+    def _record_webhook_retry(self, *, event: ClaimedWebhook, error_code: str,
+                              counts: dict[str, int]) -> None:
+        """Record a webhook retry without allowing one failed ack to abort a batch."""
+        try:
+            recorded = self.mark_failed(
+                delivery_id=event.delivery_id,
+                error_code=error_code,
+                claim_token=event.claim_token,
+                retry_delay_seconds=60,
+            )
+        except Exception:
+            counts["retry_recording_failed"] += 1
+            return
+        if recorded:
+            counts["retry"] += 1
+        else:
+            counts["lease_lost"] += 1
+
     def process_batch(self, *, limit: int = 10) -> dict[str, int]:
         claimed = self.claim(limit=limit)
-        counts = {"claimed": len(claimed), "processed": 0, "retry": 0, "lease_lost": 0}
+        counts = {
+            "claimed": len(claimed), "processed": 0, "retry": 0,
+            "lease_lost": 0, "retry_recording_failed": 0,
+        }
         for event in claimed:
             try:
                 # Webhook payload is a wake-up hint only. Fetch a fresh
@@ -298,40 +336,21 @@ class PostgresGitHubInstallationReconciler:
                 snapshot = self._github.snapshot(installation_id=event.installation_id)
                 if self.mark_processed_verified(event=event, snapshot=snapshot):
                     counts["processed"] += 1
-                elif self.mark_failed(
-                    delivery_id=event.delivery_id,
-                    error_code="INSTALLATION_SNAPSHOT_NOT_VERIFIED",
-                    claim_token=event.claim_token,
-                    retry_delay_seconds=60,
-                ):
-                    counts["retry"] += 1
                 else:
-                    counts["lease_lost"] += 1
+                    self._record_webhook_retry(
+                        event=event,
+                        error_code="INSTALLATION_SNAPSHOT_NOT_VERIFIED",
+                        counts=counts,
+                    )
             except GitHubAppAPIError:
-                if self.mark_failed(
-                    delivery_id=event.delivery_id,
-                    error_code="GITHUB_API_UNAVAILABLE",
-                    claim_token=event.claim_token,
-                    retry_delay_seconds=60,
-                ):
-                    counts["retry"] += 1
-                else:
-                    counts["lease_lost"] += 1
+                self._record_webhook_retry(
+                    event=event, error_code="GITHUB_API_UNAVAILABLE", counts=counts
+                )
             except Exception:
                 # Error messages and provider payloads are never logged.
-                try:
-                    failed = self.mark_failed(
-                        delivery_id=event.delivery_id,
-                        error_code="RECONCILIATION_FAILED",
-                        claim_token=event.claim_token,
-                        retry_delay_seconds=60,
-                    )
-                except Exception:
-                    failed = False
-                if failed:
-                    counts["retry"] += 1
-                else:
-                    counts["lease_lost"] += 1
+                self._record_webhook_retry(
+                    event=event, error_code="RECONCILIATION_FAILED", counts=counts
+                )
         return counts
 
 
@@ -371,12 +390,15 @@ def main(argv: list[str] | None = None) -> None:
             if webhook_counts["claimed"] or pending_counts["claimed"]:
                 _LOG.info(
                     "GitHub reconciliation: webhook_claimed=%s webhook_processed=%s "
-                    "webhook_retry=%s lease_lost=%s pending_claimed=%s pending_reconciled=%s "
-                    "pending_retry=%s",
+                    "webhook_retry=%s webhook_lease_lost=%s webhook_retry_recording_failed=%s "
+                    "pending_claimed=%s pending_reconciled=%s pending_needs_review=%s "
+                    "pending_retry=%s pending_lease_lost=%s pending_retry_recording_failed=%s",
                     webhook_counts["claimed"], webhook_counts["processed"],
                     webhook_counts["retry"], webhook_counts["lease_lost"],
+                    webhook_counts["retry_recording_failed"],
                     pending_counts["claimed"], pending_counts["reconciled"],
-                    pending_counts["retry"],
+                    pending_counts["needs_review"], pending_counts["retry"],
+                    pending_counts["lease_lost"], pending_counts["retry_recording_failed"],
                 )
         except Exception:
             _LOG.error("GitHub Installation reconciliation cycle failed")

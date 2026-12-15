@@ -116,6 +116,7 @@ class GitHubInstallationReconcilerTests(unittest.TestCase):
         self.assertEqual(reconciler.applied[0][:2], (98765, snapshot))
         self.assertEqual(result, {
             "claimed": 1, "processed": 1, "retry": 0, "lease_lost": 0,
+            "retry_recording_failed": 0,
         })
         self.assertEqual(len(reconciler.processed), 1)
 
@@ -126,6 +127,7 @@ class GitHubInstallationReconcilerTests(unittest.TestCase):
         result = reconciler.process_batch()
         self.assertEqual(result["retry"], 1)
         self.assertEqual(result["processed"], 0)
+        self.assertEqual(result["retry_recording_failed"], 0)
         self.assertEqual(reconciler.pending_failed[1], "UNEXPECTED_RECONCILIATION_STATE")
         self.assertEqual(reconciler.processed, [])
 
@@ -135,6 +137,7 @@ class GitHubInstallationReconcilerTests(unittest.TestCase):
         reconciler.process_pending_claims()
         result = reconciler.process_batch()
         self.assertEqual(result["retry"], 1)
+        self.assertEqual(result["retry_recording_failed"], 0)
         self.assertEqual(reconciler.pending_failed[1], "GITHUB_API_UNAVAILABLE")
 
     def test_pending_claims_are_reconciled_even_without_webhook_delivery(self):
@@ -148,7 +151,7 @@ class GitHubInstallationReconcilerTests(unittest.TestCase):
         result = reconciler.process_pending_claims()
         self.assertEqual(github.calls, [98765])
         self.assertEqual(reconciler.applied[0][:2], (98765, snapshot))
-        self.assertEqual(result, {"claimed": 1, "reconciled": 1, "needs_review": 0, "retry": 0})
+        self.assertEqual(result, {"claimed": 1, "reconciled": 1, "needs_review": 0, "retry": 0, "lease_lost": 0, "retry_recording_failed": 0})
 
     def test_needs_review_is_reported_separately_from_successful_reconciliation(self):
         snapshot = SimpleNamespace(app_id=123456, account_id=7654321,
@@ -158,14 +161,15 @@ class GitHubInstallationReconcilerTests(unittest.TestCase):
             state=("needs_review", "active", 1))
         result = reconciler.process_pending_claims()
         self.assertEqual(result, {"claimed": 1, "reconciled": 0,
-            "needs_review": 1, "retry": 0})
+            "needs_review": 1, "retry": 0, "lease_lost": 0,
+            "retry_recording_failed": 0})
         self.assertEqual(reconciler._last_reconciled_installations, set())
 
     def test_pending_claim_api_outage_is_left_for_bounded_retry(self):
         github = FakeGitHub(error=GitHubAppAPIError("secret provider response"))
         reconciler = FakeReconciler(github)
         result = reconciler.process_pending_claims()
-        self.assertEqual(result, {"claimed": 1, "reconciled": 0, "needs_review": 0, "retry": 1})
+        self.assertEqual(result, {"claimed": 1, "reconciled": 0, "needs_review": 0, "retry": 1, "lease_lost": 0, "retry_recording_failed": 0})
         self.assertEqual(reconciler.failed, [])
         self.assertEqual(reconciler.pending_failed[1], "GITHUB_API_UNAVAILABLE")
 
@@ -178,6 +182,7 @@ class GitHubInstallationReconcilerTests(unittest.TestCase):
         result = reconciler.process_batch()
         self.assertEqual(result, {
             "claimed": 1, "processed": 0, "retry": 1, "lease_lost": 0,
+            "retry_recording_failed": 0,
         })
         self.assertEqual(reconciler.processed, [])
         self.assertEqual(reconciler.failed[0][1], "INSTALLATION_SNAPSHOT_NOT_VERIFIED")
@@ -190,8 +195,100 @@ class GitHubInstallationReconcilerTests(unittest.TestCase):
         reconciler.process_pending_claims()
         result = reconciler.process_batch()
         self.assertEqual(result["lease_lost"], 1)
+        self.assertEqual(result["retry_recording_failed"], 0)
         self.assertEqual(result["processed"], 0)
 
+
+
+    def test_pending_retry_false_result_is_reported_as_lease_lost(self):
+        class LostLeaseReconciler(FakeReconciler):
+            def mark_pending_failed(self, *, claim, error_code, retry_delay_seconds=60):
+                return False
+
+        github = FakeGitHub(error=GitHubAppAPIError("provider unavailable"))
+        reconciler = LostLeaseReconciler(github)
+        result = reconciler.process_pending_claims()
+        self.assertEqual(result["retry"], 0)
+        self.assertEqual(result["lease_lost"], 1)
+        self.assertEqual(result["retry_recording_failed"], 0)
+
+    def test_pending_retry_recording_exception_does_not_abort_later_claims(self):
+        class TwoClaimReconciler(FakeReconciler):
+            def __init__(self, github):
+                super().__init__(github)
+                self.pending = (
+                    self.pending[0],
+                    ClaimedInstallation(
+                        installation_id=98766, attempt_count=1,
+                        claim_token=uuid.uuid4(), lease_expires_at=None,
+                        reconcile_fence=2,
+                    ),
+                )
+                self.retry_calls = 0
+
+            def mark_pending_failed(self, *, claim, error_code, retry_delay_seconds=60):
+                self.retry_calls += 1
+                if self.retry_calls == 1:
+                    raise RuntimeError("database acknowledgement unavailable")
+                return True
+
+        github = FakeGitHub(error=GitHubAppAPIError("provider unavailable"))
+        reconciler = TwoClaimReconciler(github)
+        result = reconciler.process_pending_claims()
+        self.assertEqual(result["claimed"], 2)
+        self.assertEqual(result["retry"], 1)
+        self.assertEqual(result["retry_recording_failed"], 1)
+        self.assertEqual(result["lease_lost"], 0)
+        self.assertEqual(reconciler.retry_calls, 2)
+        self.assertEqual(github.calls, [98765, 98766])
+
+
+    def test_webhook_retry_false_result_is_reported_as_lease_lost(self):
+        class LostLeaseReconciler(FakeReconciler):
+            def mark_failed(self, *, delivery_id, error_code, claim_token, retry_delay_seconds=60):
+                return False
+
+        github = FakeGitHub(error=GitHubAppAPIError("provider unavailable"))
+        reconciler = LostLeaseReconciler(github)
+        result = reconciler.process_batch()
+        self.assertEqual(result["retry"], 0)
+        self.assertEqual(result["lease_lost"], 1)
+        self.assertEqual(result["retry_recording_failed"], 0)
+
+    def test_webhook_retry_ack_exception_does_not_abort_later_events(self):
+        class TwoEventReconciler(FakeReconciler):
+            def __init__(self, github):
+                super().__init__(github)
+                first = self._events[0]
+                self._events = (
+                    first,
+                    ClaimedWebhook(
+                        delivery_id="delivery-2",
+                        event_name="installation",
+                        action="repositories_added",
+                        installation_id=98766,
+                        attempt_count=1,
+                        claim_token=uuid.uuid4(),
+                    ),
+                )
+                self.retry_calls = 0
+
+            def mark_failed(self, *, delivery_id, error_code, claim_token, retry_delay_seconds=60):
+                self.retry_calls += 1
+                if self.retry_calls == 1:
+                    raise RuntimeError("database acknowledgement unavailable")
+                self.failed.append((delivery_id, error_code, retry_delay_seconds))
+                return True
+
+        github = FakeGitHub(error=GitHubAppAPIError("provider unavailable"))
+        reconciler = TwoEventReconciler(github)
+        result = reconciler.process_batch()
+        self.assertEqual(result["claimed"], 2)
+        self.assertEqual(result["retry"], 1)
+        self.assertEqual(result["retry_recording_failed"], 1)
+        self.assertEqual(result["lease_lost"], 0)
+        self.assertEqual(reconciler.retry_calls, 2)
+        self.assertEqual(github.calls, [98765, 98766])
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
