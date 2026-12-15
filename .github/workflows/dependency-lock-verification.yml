@@ -20,6 +20,7 @@ on:
   pull_request:
     branches:
       - main
+      - fix/mainline-fenced-installation-reconciler-v2
 
 permissions:
   contents: read
