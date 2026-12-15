@@ -3,7 +3,7 @@ name: JAS-SI Core Package Validation
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, fix/mainline-fenced-installation-reconciler-v2]
 
 permissions:
   contents: read
