@@ -148,7 +148,7 @@ class GitHubInstallationReconcilerTests(unittest.TestCase):
         result = reconciler.process_pending_claims()
         self.assertEqual(github.calls, [98765])
         self.assertEqual(reconciler.applied[0][:2], (98765, snapshot))
-        self.assertEqual(result, {"claimed": 1, "reconciled": 1, "needs_review": 0, "retry": 0})
+        self.assertEqual(result, {"claimed": 1, "reconciled": 1, "needs_review": 0, "retry": 0, "lease_lost": 0, "retry_recording_failed": 0})
 
     def test_needs_review_is_reported_separately_from_successful_reconciliation(self):
         snapshot = SimpleNamespace(app_id=123456, account_id=7654321,
@@ -165,7 +165,7 @@ class GitHubInstallationReconcilerTests(unittest.TestCase):
         github = FakeGitHub(error=GitHubAppAPIError("secret provider response"))
         reconciler = FakeReconciler(github)
         result = reconciler.process_pending_claims()
-        self.assertEqual(result, {"claimed": 1, "reconciled": 0, "needs_review": 0, "retry": 1})
+        self.assertEqual(result, {"claimed": 1, "reconciled": 0, "needs_review": 0, "retry": 1, "lease_lost": 0, "retry_recording_failed": 0})
         self.assertEqual(reconciler.failed, [])
         self.assertEqual(reconciler.pending_failed[1], "GITHUB_API_UNAVAILABLE")
 
