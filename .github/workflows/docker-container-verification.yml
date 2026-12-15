@@ -109,7 +109,8 @@ jobs:
             -e JAS_SI_GITHUB_APP_ID=123456 \
             -e JAS_SI_GITHUB_APP_PRIVATE_KEY_B64="${private_key_b64}" \
             -e JAS_SI_GITHUB_RECONCILER_DATABASE_URL="postgresql://jas_si_github_reconciler_login:${password}@postgres:5432/postgres" \
-            jas-si-github-reconciler:ci --healthcheck
+            jas-si-github-reconciler:ci \
+            python -m jas_si_agent.github_installation_reconciler --healthcheck
           rm -f /tmp/jas-si-ci-github-app.pem
           echo "PASS: built reconciler image completed its real PostgreSQL LOGIN/capability healthcheck."
 
