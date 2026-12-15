@@ -101,6 +101,18 @@ class PostgresGitHubInstallationReconciler:
             conn.close()
             raise
 
+    def healthcheck(self) -> None:
+        """Verify the dedicated database LOGIN and capability role are usable."""
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1")
+                row = cur.fetchone()
+                if not row or row[0] != 1:
+                    raise RuntimeError("GitHub reconciler database readiness check failed")
+        finally:
+            conn.close()
+
     def claim(self, *, limit: int = 10, lease_seconds: int = 120) -> tuple[ClaimedWebhook, ...]:
         try:
             with self._connect() as conn, conn.cursor() as cur:
@@ -324,9 +336,22 @@ def build_reconciler(settings: GitHubReconcilerSettings) -> PostgresGitHubInstal
     )
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="JAS-SI GitHub Installation reconciler")
+    parser.add_argument(
+        "--healthcheck", action="store_true",
+        help="verify the dedicated PostgreSQL LOGIN and capability role, then exit",
+    )
+    args = parser.parse_args(argv)
+
     settings = GitHubReconcilerSettings.from_env()
     reconciler = build_reconciler(settings)
+    if args.healthcheck:
+        reconciler.healthcheck()
+        return
+
     poll_seconds = settings.poll_seconds
     _LOG.info("GitHub Installation reconciler started; poll_seconds=%s", poll_seconds)
     while True:
