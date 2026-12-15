@@ -20,7 +20,7 @@ USER 10001:10001
 
 # The worker exposes no public HTTP listener. Docker health uses a bounded
 # database identity/capability check; it does not call GitHub or mutate state.
-HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \\
+HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
   CMD ["python", "-m", "jas_si_agent.github_installation_reconciler", "--healthcheck"]
 # Required runtime configuration is validated before the polling loop starts.
 STOPSIGNAL SIGTERM
