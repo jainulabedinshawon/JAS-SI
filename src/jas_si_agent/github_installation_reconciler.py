@@ -176,9 +176,26 @@ class PostgresGitHubInstallationReconciler:
         except Exception:
             raise RuntimeError("Fenced GitHub Installation retry could not be recorded") from None
 
+    def _record_pending_retry(self, *, claim: ClaimedInstallation, error_code: str,
+                              counts: dict[str, int]) -> None:
+        """Record a fenced retry without letting one failed acknowledgement abort a batch."""
+        try:
+            recorded = self.mark_pending_failed(claim=claim, error_code=error_code)
+        except Exception:
+            counts["retry_recording_failed"] += 1
+            return
+        if recorded:
+            counts["retry"] += 1
+        else:
+            # A false result means the lease/fence is no longer owned by this worker.
+            counts["lease_lost"] += 1
+
     def process_pending_claims(self, *, limit: int = 10) -> dict[str, int]:
         claimed = self.claim_pending(limit=limit)
-        counts = {"claimed": len(claimed), "reconciled": 0, "needs_review": 0, "retry": 0}
+        counts = {
+            "claimed": len(claimed), "reconciled": 0, "needs_review": 0,
+            "retry": 0, "lease_lost": 0, "retry_recording_failed": 0,
+        }
         self._last_reconciled_installations = set()
         for claim in claimed:
             try:
@@ -193,18 +210,18 @@ class PostgresGitHubInstallationReconciler:
                 elif state[0] == "needs_review":
                     counts["needs_review"] += 1
                 else:
-                    counts["retry"] += 1
-                    self.mark_pending_failed(claim=claim, error_code="UNEXPECTED_RECONCILIATION_STATE")
+                    self._record_pending_retry(
+                        claim=claim, error_code="UNEXPECTED_RECONCILIATION_STATE", counts=counts
+                    )
             except GitHubAppAPIError:
-                counts["retry"] += 1
-                self.mark_pending_failed(claim=claim, error_code="GITHUB_API_UNAVAILABLE")
+                self._record_pending_retry(
+                    claim=claim, error_code="GITHUB_API_UNAVAILABLE", counts=counts
+                )
             except Exception:
                 # Do not log provider responses, claim tokens, private keys, or DSNs.
-                counts["retry"] += 1
-                try:
-                    self.mark_pending_failed(claim=claim, error_code="RECONCILIATION_FAILED")
-                except Exception:
-                    pass
+                self._record_pending_retry(
+                    claim=claim, error_code="RECONCILIATION_FAILED", counts=counts
+                )
         return counts
 
     def apply_snapshot(self, *, installation_id: int, snapshot, claim_token, reconcile_fence: int) -> tuple[str, str, int]:
