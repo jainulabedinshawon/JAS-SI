@@ -302,9 +302,30 @@ class PostgresGitHubInstallationReconciler:
         except Exception:
             raise RuntimeError("GitHub webhook retry state could not be recorded") from None
 
+    def _record_webhook_retry(self, *, event: ClaimedWebhook, error_code: str,
+                              counts: dict[str, int]) -> None:
+        """Record a webhook retry without allowing one failed ack to abort a batch."""
+        try:
+            recorded = self.mark_failed(
+                delivery_id=event.delivery_id,
+                error_code=error_code,
+                claim_token=event.claim_token,
+                retry_delay_seconds=60,
+            )
+        except Exception:
+            counts["retry_recording_failed"] += 1
+            return
+        if recorded:
+            counts["retry"] += 1
+        else:
+            counts["lease_lost"] += 1
+
     def process_batch(self, *, limit: int = 10) -> dict[str, int]:
         claimed = self.claim(limit=limit)
-        counts = {"claimed": len(claimed), "processed": 0, "retry": 0, "lease_lost": 0}
+        counts = {
+            "claimed": len(claimed), "processed": 0, "retry": 0,
+            "lease_lost": 0, "retry_recording_failed": 0,
+        }
         for event in claimed:
             try:
                 # Webhook payload is a wake-up hint only. Fetch a fresh
@@ -315,40 +336,21 @@ class PostgresGitHubInstallationReconciler:
                 snapshot = self._github.snapshot(installation_id=event.installation_id)
                 if self.mark_processed_verified(event=event, snapshot=snapshot):
                     counts["processed"] += 1
-                elif self.mark_failed(
-                    delivery_id=event.delivery_id,
-                    error_code="INSTALLATION_SNAPSHOT_NOT_VERIFIED",
-                    claim_token=event.claim_token,
-                    retry_delay_seconds=60,
-                ):
-                    counts["retry"] += 1
                 else:
-                    counts["lease_lost"] += 1
+                    self._record_webhook_retry(
+                        event=event,
+                        error_code="INSTALLATION_SNAPSHOT_NOT_VERIFIED",
+                        counts=counts,
+                    )
             except GitHubAppAPIError:
-                if self.mark_failed(
-                    delivery_id=event.delivery_id,
-                    error_code="GITHUB_API_UNAVAILABLE",
-                    claim_token=event.claim_token,
-                    retry_delay_seconds=60,
-                ):
-                    counts["retry"] += 1
-                else:
-                    counts["lease_lost"] += 1
+                self._record_webhook_retry(
+                    event=event, error_code="GITHUB_API_UNAVAILABLE", counts=counts
+                )
             except Exception:
                 # Error messages and provider payloads are never logged.
-                try:
-                    failed = self.mark_failed(
-                        delivery_id=event.delivery_id,
-                        error_code="RECONCILIATION_FAILED",
-                        claim_token=event.claim_token,
-                        retry_delay_seconds=60,
-                    )
-                except Exception:
-                    failed = False
-                if failed:
-                    counts["retry"] += 1
-                else:
-                    counts["lease_lost"] += 1
+                self._record_webhook_retry(
+                    event=event, error_code="RECONCILIATION_FAILED", counts=counts
+                )
         return counts
 
 
