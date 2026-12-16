@@ -22,6 +22,7 @@ on:
       - "requirements.in"
       - "requirements.txt"
       - "requirements.lock.txt"
+      # Broker lock changes must run the complete Python 3.10 authorization suite.
       - "requirements-broker-asgi.lock.txt"
 
   pull_request:
@@ -44,6 +45,7 @@ on:
       - "requirements.in"
       - "requirements.txt"
       - "requirements.lock.txt"
+      # Broker lock changes must run the complete Python 3.10 authorization suite.
       - "requirements-broker-asgi.lock.txt"
 
   workflow_dispatch:
