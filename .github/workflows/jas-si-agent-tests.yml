@@ -22,6 +22,7 @@ on:
       - "requirements.in"
       - "requirements.txt"
       - "requirements.lock.txt"
+      - "requirements-broker-asgi.lock.txt"
 
   pull_request:
     branches:
@@ -43,6 +44,7 @@ on:
       - "requirements.in"
       - "requirements.txt"
       - "requirements.lock.txt"
+      - "requirements-broker-asgi.lock.txt"
 
   workflow_dispatch:
 
