@@ -124,6 +124,49 @@ class SafeFailureStageTests(unittest.TestCase):
     def test_successful_stage_returns_operation_result(self):
         self.assertEqual(_run_stage("worker_run_once", lambda: "idle"), "idle")
 
+    def test_preflight_stage_surfaces_only_allowlisted_reason_code(self):
+        from jas_si_agent.agent_task_host_preflight import AgentHostPreflightError
+
+        def fail():
+            raise AgentHostPreflightError(
+                "database error with password=must-not-leak",
+                reason_code="identity_mismatch",
+            )
+
+        with self.assertRaises(_BatchStageError) as caught:
+            _run_stage("verifier_database_acl_preflight", fail)
+        self.assertEqual(
+            caught.exception.stage,
+            "verifier_database_acl_preflight_identity_mismatch",
+        )
+        self.assertNotIn("must-not-leak", str(caught.exception))
+
+    def test_preflight_stage_does_not_forward_unknown_reason_code(self):
+        class UnsafeError(RuntimeError):
+            reason_code = "password=must-not-leak"
+
+        with self.assertRaises(_BatchStageError) as caught:
+            _run_stage(
+                "verifier_database_acl_preflight",
+                lambda: (_ for _ in ()).throw(UnsafeError("sensitive")),
+            )
+        self.assertEqual(
+            caught.exception.stage,
+            "verifier_database_acl_preflight",
+        )
+        self.assertNotIn("must-not-leak", str(caught.exception))
+
+    def test_non_preflight_stage_does_not_forward_reason_code(self):
+        class ClassifiedError(RuntimeError):
+            reason_code = "identity_mismatch"
+
+        with self.assertRaises(_BatchStageError) as caught:
+            _run_stage(
+                "worker_run_once",
+                lambda: (_ for _ in ()).throw(ClassifiedError("sensitive")),
+            )
+        self.assertEqual(caught.exception.stage, "worker_run_once")
+
 
 if __name__ == "__main__":
     unittest.main()
