@@ -6,7 +6,11 @@ import re
 
 
 class AgentHostPreflightError(RuntimeError):
-    """Raised when a dedicated agent host database identity is not ready."""
+    """Raised with a fixed, non-sensitive reason code when host ACL checks fail."""
+
+    def __init__(self, message: str, *, reason_code: str = "preflight_failed"):
+        self.reason_code = reason_code
+        super().__init__(message)
 
 
 def verify_agent_host_database_access(
@@ -29,13 +33,13 @@ def verify_agent_host_database_access(
         "neondb_owner",
     )
     if not isinstance(dsn, str) or not dsn.strip():
-        raise AgentHostPreflightError("Agent host database DSN is required")
+        raise AgentHostPreflightError("Agent host database DSN is required", reason_code="dsn_missing")
     if (
         capability_role not in expected_login_patterns
         or not isinstance(expected_login, str)
         or re.fullmatch(expected_login_patterns[capability_role], expected_login) is None
     ):
-        raise AgentHostPreflightError("Agent host database identity is invalid")
+        raise AgentHostPreflightError("Agent host database identity is invalid", reason_code="identity_config_invalid")
     if not required_functions or any(
         not isinstance(item, str)
         or not item.startswith("public.jas_si_agent_task_")
@@ -43,7 +47,7 @@ def verify_agent_host_database_access(
         or not item.endswith(")")
         for item in required_functions
     ):
-        raise AgentHostPreflightError("Agent host routine allowlist is invalid")
+        raise AgentHostPreflightError("Agent host routine allowlist is invalid", reason_code="routine_allowlist_invalid")
 
     import psycopg
 
@@ -112,20 +116,28 @@ def verify_agent_host_database_access(
         "OR capability_login.rolinherit)), "
         + routine_checks + ", " + ", ".join(table_checks)
     )
+    failure_stage = "connection_error"
     try:
         with psycopg.connect(dsn, connect_timeout=5) as connection:
             with connection.cursor() as cursor:
+                failure_stage = "role_switch_error"
                 cursor.execute("SET ROLE " + capability_role)
+                failure_stage = "query_error"
                 cursor.execute(query, (forbidden_role, list(forbidden_roles), *required_functions))
                 row = cursor.fetchone()
     except Exception:
+        # Do not include driver text, SQL, parameters, or connection details.
         raise AgentHostPreflightError(
-            "Agent host database connectivity or privilege preflight failed"
+            "Agent host database preflight failed",
+            reason_code=failure_stage,
         ) from None
 
     expected_length = 7 + len(required_functions) + len(table_checks)
     if not row or len(row) != expected_length:
-        raise AgentHostPreflightError("Agent host database preflight returned an invalid result")
+        raise AgentHostPreflightError(
+            "Agent host database preflight returned an invalid result",
+            reason_code="malformed_result",
+        )
     forbidden_role_membership = row[2]
     unsafe_login_attributes = row[3]
     privileged_role_membership = row[4]
@@ -133,19 +145,31 @@ def verify_agent_host_database_access(
     unsafe_capability_role_attributes = row[6]
     routine_values = row[7 : 7 + len(required_functions)]
     table_values = row[7 + len(required_functions) :]
+    if row[0] != expected_login or row[1] != capability_role:
+        raise AgentHostPreflightError(
+            "Agent host database identity does not match the configured identity",
+            reason_code="identity_mismatch",
+        )
     if (
-        row[0] != expected_login
-        or row[1] != capability_role
-        or forbidden_role_membership is not False
+        forbidden_role_membership is not False
         or unsafe_login_attributes is not False
         or privileged_role_membership is not False
         or unexpected_role_membership is not False
         or unsafe_capability_role_attributes is not False
-        or any(value is not True for value in routine_values)
-        or any(value is not False for value in table_values)
     ):
         raise AgentHostPreflightError(
-            "Agent host identity, role membership, routine privileges, or direct-table boundary is invalid"
+            "Agent host role membership or role attributes are unsafe",
+            reason_code="role_membership",
+        )
+    if any(value is not True for value in routine_values):
+        raise AgentHostPreflightError(
+            "Agent host is missing a required routine privilege",
+            reason_code="routine_acl",
+        )
+    if any(value is not False for value in table_values):
+        raise AgentHostPreflightError(
+            "Agent host has a forbidden direct table privilege",
+            reason_code="direct_table_privilege",
         )
 
 
