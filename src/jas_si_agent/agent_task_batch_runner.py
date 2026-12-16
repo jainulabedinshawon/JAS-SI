@@ -17,6 +17,24 @@ from uuid import UUID
 _EXPECTED_STAGING_BRANCH_ID = "br-wandering-bonus-b32u1xg2"
 _WORKER_ID = UUID("4d3a3f54-6f43-4f86-9c91-6d4a9f7e20b1")
 _COLLECTOR_ID = "jas-si-staging-github-actions-verifier-v1"
+_PREFLIGHT_STAGES = frozenset({
+    "worker_database_acl_preflight",
+    "verifier_database_acl_preflight",
+})
+_SAFE_PREFLIGHT_REASON_CODES = frozenset({
+    "preflight_failed",
+    "dsn_missing",
+    "identity_config_invalid",
+    "routine_allowlist_invalid",
+    "connection_error",
+    "role_switch_error",
+    "query_error",
+    "malformed_result",
+    "identity_mismatch",
+    "role_membership",
+    "routine_acl",
+    "direct_table_privilege",
+})
 
 
 class _BatchStageError(RuntimeError):
@@ -28,12 +46,19 @@ class _BatchStageError(RuntimeError):
 
 
 def _run_stage(stage: str, operation):
-    """Run one operation and replace all exception details with a safe stage."""
+    """Run one operation and retain only allowlisted preflight reason codes."""
     try:
         return operation()
     except _BatchStageError:
         raise
-    except Exception:
+    except Exception as exc:
+        reason_code = getattr(exc, "reason_code", None)
+        if (
+            stage in _PREFLIGHT_STAGES
+            and isinstance(reason_code, str)
+            and reason_code in _SAFE_PREFLIGHT_REASON_CODES
+        ):
+            raise _BatchStageError(f"{stage}_{reason_code}") from None
         raise _BatchStageError(stage) from None
 
 
