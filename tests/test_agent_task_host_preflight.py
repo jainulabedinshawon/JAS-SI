@@ -291,7 +291,9 @@ class AgentTaskHostPreflightTests(unittest.TestCase):
         row = list(self.valid_row(
             "jas_si_agent_worker_login", "jas_si_agent_worker", 5
         ))
-        row[7 + 5 + 1] = True
+        host_identity_result_columns = 7
+        direct_table_insert_check_offset = 1
+        row[host_identity_result_columns + len(WORKER_FUNCTIONS) + direct_table_insert_check_offset] = True
         self.cursor.fetchone.return_value = tuple(row)
         with self.assertRaises(AgentHostPreflightError):
             verify_agent_host_database_access(
