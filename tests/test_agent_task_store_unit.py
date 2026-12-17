@@ -166,6 +166,78 @@ class TestAgentTaskStoreValidation(unittest.TestCase):
                 self.assertIn("has_any_column_privilege", cursor.last_query)
                 self.assertIn("'TRUNCATE'", cursor.last_query)
 
+    def test_human_review_schema_allows_only_narrow_reference_column_acl(self):
+        class FakeCursor:
+            def __init__(self, result):
+                self.result = result
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def execute(self, query, params=None):
+                self.query = query
+
+            def fetchone(self):
+                return self.result
+
+        class FakeConnection:
+            def __init__(self, cursor):
+                self._cursor = cursor
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def cursor(self):
+                return self._cursor
+
+        cursor = FakeCursor((True,) * 36)
+        psycopg = ModuleType("psycopg")
+        psycopg.connect = lambda dsn: FakeConnection(cursor)
+        with patch.dict(sys.modules, {"psycopg": psycopg}):
+            self.assertTrue(self.store.verify_review_schema())
+
+        self.assertIn("a.attname='decision_event_id'", cursor.query)
+        self.assertIn("acl.privilege_type='REFERENCES'", cursor.query)
+        self.assertIn("NOT acl.is_grantable", cursor.query)
+        self.assertIn("AND acl.grantee=0", cursor.query)
+        self.assertIn("count(*) = 1", cursor.query)
+
+    def test_human_review_schema_fails_closed_when_exact_reference_acl_is_not_present(self):
+        class FakeCursor:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def execute(self, query, params=None):
+                self.query = query
+
+            def fetchone(self):
+                return (True,) * 35 + (False,)
+
+        class FakeConnection:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def cursor(self):
+                return cursor
+
+        cursor = FakeCursor()
+        psycopg = ModuleType("psycopg")
+        psycopg.connect = lambda dsn: FakeConnection()
+        with patch.dict(sys.modules, {"psycopg": psycopg}):
+            self.assertFalse(self.store.verify_review_schema())
+
     def test_get_review_metadata_uses_tenant_scoped_database_routine(self):
         cursor = type("Cursor", (), {
             "__enter__": lambda self: self,
