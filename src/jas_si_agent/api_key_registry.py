@@ -373,10 +373,15 @@ class PostgresApiKeyRegistry:
         )
 
     def verify_customer_runtime_role(self) -> bool:
-        """Require the dedicated non-superuser, non-BYPASSRLS customer role."""
+        """Require the dedicated non-superuser, non-BYPASSRLS customer role.
+
+        Use the same fail-closed role activation as customer lifecycle calls:
+        a NOINHERIT login must explicitly SET ROLE before current_user-based
+        checks can validate the dedicated runtime identity.
+        """
         import psycopg
 
-        with psycopg.connect(self._dsn) as connection:
+        with self._connect(psycopg) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
                     """
@@ -417,7 +422,7 @@ class PostgresApiKeyRegistry:
         privileges = ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER")
         tables = [table for table in protected for _ in privileges]
         grants = [privilege for _ in protected for privilege in privileges]
-        with psycopg.connect(self._dsn) as connection, connection.cursor() as cursor:
+        with self._connect(psycopg) as connection, connection.cursor() as cursor:
             cursor.execute(
                 """SELECT
                      COALESCE(pg_catalog.bool_and(pg_catalog.to_regclass(t) IS NOT NULL), false),
@@ -464,7 +469,7 @@ class PostgresApiKeyRegistry:
             "customer_api_key_issue": "bytea, uuid, text, text, bytea, smallint, text[], text, text",
             "customer_api_key_revoke": "bytea, uuid, text",
         }
-        with psycopg.connect(self._dsn) as connection, connection.cursor() as cursor:
+        with self._connect(psycopg) as connection, connection.cursor() as cursor:
             for name, signature in expected.items():
                 cursor.execute(
                     """SELECT p.prosecdef, p.proconfig,
