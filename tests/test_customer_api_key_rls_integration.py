@@ -102,7 +102,14 @@ class TestCustomerApiKeyRls(unittest.TestCase):
             cur.execute("RESET ROLE")
             cur.execute("SELECT session_user, current_user")
             self.assertEqual(cur.fetchone(), (self.login_role, "jas_si_customer_key_runtime"))
-        self.assertFalse(PostgresApiKeyRegistry(self.login_dsn, self.pepper).verify_customer_runtime_role())
+        plain_login_registry = PostgresApiKeyRegistry(self.login_dsn, self.pepper)
+        self.assertTrue(
+            plain_login_registry.verify_customer_runtime_role(),
+            "Application connection helper must activate the runtime role from a plain NOINHERIT login DSN",
+        )
+        self.assertTrue(plain_login_registry.verify_customer_audit_isolation())
+        self.assertTrue(plain_login_registry.verify_customer_key_table_isolation())
+        self.assertTrue(plain_login_registry.verify_customer_key_routines())
         with self.assertRaises(psycopg.errors.InsufficientPrivilege):
             with psycopg.connect(self.customer_dsn) as conn, conn.cursor() as cur:
                 cur.execute("RESET ROLE")
