@@ -402,6 +402,57 @@ class TestCustomerIdentityApi(unittest.TestCase):
         )
         self.assertNotIn("Unable to list customer API keys", response.text)
 
+    def test_customer_api_key_create_runs_connection_probe_only_in_preview(self):
+        self.client.post("/v1/customer/session", json={"token": self.store.login_link.token})
+        csrf = self.client.cookies.get("jassi_customer_csrf")
+        issued = SimpleNamespace(
+            key_id=uuid.uuid4(), token="jassi_live_one-time-secret",
+            prefix="jassi_live_prefix",
+            expires_at=datetime.now(timezone.utc) + timedelta(days=90),
+        )
+        probe = __import__("unittest").mock.Mock()
+        registry = SimpleNamespace(
+            preview_connection_probe=probe,
+            customer_issue_key=lambda *args: issued,
+        )
+        with patch.object(api, "settings", replace(api.settings, environment="preview")):
+            with patch.dict("os.environ", {"VERCEL_ENV": "preview"}):
+                with patch.object(api, "_get_customer_api_key_registry", return_value=registry):
+                    response = self.client.post(
+                        "/v1/customer/api-keys",
+                        headers={"X-JAS-SI-CSRF": csrf},
+                        json={"key_name": "staging", "scopes": ["agent:tasks:write"]},
+                    )
+        self.assertEqual(response.status_code, 201)
+        probe.assert_called_once_with()
+        self.assertTrue(response.headers.get("X-JAS-SI-Request-ID"))
+
+    def test_customer_api_key_create_returns_safe_request_id_and_logs_failure_phase(self):
+        self.client.post("/v1/customer/session", json={"token": self.store.login_link.token})
+        csrf = self.client.cookies.get("jassi_customer_csrf")
+        registry = SimpleNamespace(
+            customer_issue_key=lambda *args: (_ for _ in ()).throw(
+                api.ApiKeyError("private DSN and secret material must not escape")
+            )
+        )
+        with patch.object(api, "_get_customer_api_key_registry", return_value=registry):
+            with patch.object(api.logger, "error") as log_error:
+                response = self.client.post(
+                    "/v1/customer/api-keys",
+                    headers={"X-JAS-SI-CSRF": csrf},
+                    json={"key_name": "diagnostic", "scopes": ["authorization:check"]},
+                )
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["detail"], "Customer API key could not be created")
+        self.assertTrue(response.headers.get("X-JAS-SI-Request-ID"))
+        self.assertNotIn("private DSN", response.text)
+        self.assertNotIn("secret material", response.text)
+        logged = " ".join(str(call) for call in log_error.call_args_list)
+        self.assertIn("customer_api_key_creation_failure", logged)
+        self.assertIn("database_issue", logged)
+        self.assertNotIn("private DSN", logged)
+        self.assertNotIn("secret material", logged)
+
     def test_customer_api_key_rejects_unapproved_scope(self):
         self.client.post(
             "/v1/customer/session", json={"token": self.store.login_link.token}
