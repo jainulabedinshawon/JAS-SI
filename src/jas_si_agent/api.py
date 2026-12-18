@@ -1873,7 +1873,11 @@ def customer_create_api_key(payload: CustomerApiKeyCreateRequest, request: Reque
         raise HTTPException(
             status_code=503,
             detail="Customer API key could not be created",
-            headers={"X-JAS-SI-Request-ID": request_id},
+            headers={
+                "X-JAS-SI-Request-ID": request_id,
+                "Cache-Control": "no-store",
+                "Pragma": "no-cache",
+            },
         ) from None
 
     return {
