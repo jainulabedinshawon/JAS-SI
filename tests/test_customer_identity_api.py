@@ -417,12 +417,13 @@ class TestCustomerIdentityApi(unittest.TestCase):
         )
         with patch.object(api, "settings", replace(api.settings, environment="preview")):
             with patch.dict("os.environ", {"VERCEL_ENV": "preview"}):
-                with patch.object(api, "_get_customer_api_key_registry", return_value=registry):
-                    response = self.client.post(
-                        "/v1/customer/api-keys",
-                        headers={"X-JAS-SI-CSRF": csrf},
-                        json={"key_name": "staging", "scopes": ["agent:tasks:write"]},
-                    )
+                with patch.object(api, "_get_api_rate_limiter", return_value=None):
+                    with patch.object(api, "_get_customer_api_key_registry", return_value=registry):
+                        response = self.client.post(
+                            "/v1/customer/api-keys",
+                            headers={"X-JAS-SI-CSRF": csrf},
+                            json={"key_name": "staging", "scopes": ["agent:tasks:write"]},
+                        )
         self.assertEqual(response.status_code, 201)
         probe.assert_called_once_with()
         self.assertTrue(response.headers.get("X-JAS-SI-Request-ID"))
