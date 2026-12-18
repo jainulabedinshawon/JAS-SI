@@ -181,8 +181,9 @@ class PostgresGitHubInstallationReconciler:
         """Record a fenced retry without letting one failed acknowledgement abort a batch."""
         try:
             recorded = self.mark_pending_failed(claim=claim, error_code=error_code)
-        except Exception:
+        except Exception as exc:
             counts["retry_recording_failed"] += 1
+            _LOG.warning("pending retry acknowledgement failed error_type=%s", type(exc).__name__)
             return
         if recorded:
             counts["retry"] += 1
@@ -312,8 +313,9 @@ class PostgresGitHubInstallationReconciler:
                 claim_token=event.claim_token,
                 retry_delay_seconds=60,
             )
-        except Exception:
+        except Exception as exc:
             counts["retry_recording_failed"] += 1
+            _LOG.warning("webhook retry acknowledgement failed error_type=%s", type(exc).__name__)
             return
         if recorded:
             counts["retry"] += 1
