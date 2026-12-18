@@ -243,6 +243,49 @@ class GitHubInstallationReconcilerTests(unittest.TestCase):
         self.assertEqual(github.calls, [98765, 98766])
 
 
+    def test_pending_generic_reconciliation_failure_ack_exception_does_not_abort_later_claims(self):
+        class TwoClaimReconciler(FakeReconciler):
+            def __init__(self, github):
+                super().__init__(github)
+                self.pending = (
+                    self.pending[0],
+                    ClaimedInstallation(
+                        installation_id=98766, attempt_count=1,
+                        claim_token=uuid.uuid4(), lease_expires_at=None,
+                        reconcile_fence=2,
+                    ),
+                )
+                self.apply_calls = 0
+                self.retry_calls = 0
+
+            def apply_snapshot(self, *, installation_id, snapshot, claim_token, reconcile_fence):
+                self.apply_calls += 1
+                if self.apply_calls == 1:
+                    raise RuntimeError("sensitive internal detail")
+                return ("active", "active", 1)
+
+            def mark_pending_failed(self, *, claim, error_code, retry_delay_seconds=60):
+                self.retry_calls += 1
+                self.asserted_error_code = error_code
+                raise RuntimeError("database acknowledgement unavailable")
+
+        github = FakeGitHub(snapshot=SimpleNamespace(
+            app_id=123456, account_id=7654321,
+            account_login="jas-org", account_type="Organization",
+            suspended=False, repositories=(),
+        ))
+        reconciler = TwoClaimReconciler(github)
+        with self.assertLogs("jas_si_agent.github_installation_reconciler", level="WARNING") as captured:
+            result = reconciler.process_pending_claims()
+        self.assertEqual(result["claimed"], 2)
+        self.assertEqual(result["reconciled"], 1)
+        self.assertEqual(result["retry"], 0)
+        self.assertEqual(result["retry_recording_failed"], 1)
+        self.assertEqual(reconciler.asserted_error_code, "RECONCILIATION_FAILED")
+        self.assertTrue(any("RuntimeError" in line for line in captured.output))
+        self.assertFalse(any("sensitive internal detail" in line for line in captured.output))
+
+
     def test_webhook_retry_false_result_is_reported_as_lease_lost(self):
         class LostLeaseReconciler(FakeReconciler):
             def mark_failed(self, *, delivery_id, error_code, claim_token, retry_delay_seconds=60):
