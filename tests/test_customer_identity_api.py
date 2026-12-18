@@ -451,6 +451,7 @@ class TestCustomerIdentityApi(unittest.TestCase):
         self.assertNotIn("private DSN", response.text)
         self.assertNotIn("secret material", response.text)
         logged = " ".join(str(call) for call in log_error.call_args_list)
+        self.assertIn(response.headers["X-JAS-SI-Request-ID"], logged)
         self.assertIn("customer_api_key_creation_failure", logged)
         self.assertIn("database_issue", logged)
         self.assertNotIn("private DSN", logged)
