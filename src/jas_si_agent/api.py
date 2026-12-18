@@ -1851,6 +1851,9 @@ def customer_create_api_key(payload: CustomerApiKeyCreateRequest, request: Reque
     request_id = getattr(request.state, "request_id", None)
     if not isinstance(request_id, str) or not request_id:
         request_id = str(uuid.uuid4())
+    # Keep the response identifier and sanitized failure log correlated even
+    # when the request-ID middleware did not populate request.state.
+    request.state.request_id = request_id
     response.headers["X-JAS-SI-Request-ID"] = request_id
     response.headers["Cache-Control"] = "no-store"
     response.headers["Pragma"] = "no-cache"
