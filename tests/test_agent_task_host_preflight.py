@@ -291,7 +291,9 @@ class AgentTaskHostPreflightTests(unittest.TestCase):
         row = list(self.valid_row(
             "jas_si_agent_worker_login", "jas_si_agent_worker", 5
         ))
-        row[7 + 5 + 1] = True
+        host_identity_result_columns = 7
+        direct_table_insert_check_offset = 1
+        row[host_identity_result_columns + len(WORKER_FUNCTIONS) + direct_table_insert_check_offset] = True
         self.cursor.fetchone.return_value = tuple(row)
         with self.assertRaises(AgentHostPreflightError):
             verify_agent_host_database_access(
@@ -343,6 +345,64 @@ class AgentTaskHostPreflightTests(unittest.TestCase):
                 required_functions=WORKER_FUNCTIONS,
             )
         self.assertNotIn("do-not-leak", str(caught.exception))
+        self.assertEqual(caught.exception.reason_code, "connection_error")
+
+    def test_reports_role_switch_failure_without_driver_details(self):
+        self.cursor.execute.side_effect = RuntimeError(
+            "permission denied: password=must-not-leak"
+        )
+        with self.assertRaises(AgentHostPreflightError) as caught:
+            verify_agent_host_database_access(
+                "postgresql://not-logged",
+                capability_role="jas_si_agent_worker",
+                expected_login="jas_si_agent_worker_login",
+                required_functions=WORKER_FUNCTIONS,
+            )
+        self.assertEqual(caught.exception.reason_code, "role_switch_error")
+        self.assertNotIn("must-not-leak", str(caught.exception))
+
+    def test_reports_identity_mismatch_as_fixed_reason_code(self):
+        self.cursor.fetchone.return_value = self.valid_row(
+            "unexpected_login", "jas_si_agent_worker", 5
+        )
+        with self.assertRaises(AgentHostPreflightError) as caught:
+            verify_agent_host_database_access(
+                "postgresql://not-logged",
+                capability_role="jas_si_agent_worker",
+                expected_login="jas_si_agent_worker_login",
+                required_functions=WORKER_FUNCTIONS,
+            )
+        self.assertEqual(caught.exception.reason_code, "identity_mismatch")
+
+    def test_reports_routine_acl_failure_as_fixed_reason_code(self):
+        row = list(self.valid_row(
+            "jas_si_agent_worker_login", "jas_si_agent_worker", 5
+        ))
+        row[7] = False
+        self.cursor.fetchone.return_value = tuple(row)
+        with self.assertRaises(AgentHostPreflightError) as caught:
+            verify_agent_host_database_access(
+                "postgresql://not-logged",
+                capability_role="jas_si_agent_worker",
+                expected_login="jas_si_agent_worker_login",
+                required_functions=WORKER_FUNCTIONS,
+            )
+        self.assertEqual(caught.exception.reason_code, "routine_acl")
+
+    def test_reports_direct_table_privilege_as_fixed_reason_code(self):
+        row = list(self.valid_row(
+            "jas_si_agent_worker_login", "jas_si_agent_worker", 5
+        ))
+        row[7 + 5 + 1] = True
+        self.cursor.fetchone.return_value = tuple(row)
+        with self.assertRaises(AgentHostPreflightError) as caught:
+            verify_agent_host_database_access(
+                "postgresql://not-logged",
+                capability_role="jas_si_agent_worker",
+                expected_login="jas_si_agent_worker_login",
+                required_functions=WORKER_FUNCTIONS,
+            )
+        self.assertEqual(caught.exception.reason_code, "direct_table_privilege")
 
     def test_rejects_unknown_role_and_untrusted_routine_signature(self):
         with self.assertRaises(AgentHostPreflightError):
