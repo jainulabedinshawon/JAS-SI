@@ -78,7 +78,7 @@ async function request(path,body,idempotencyKey){
  if(idempotencyKey)headers['Idempotency-Key']=idempotencyKey;
  const response=await fetch(path,{method:'POST',headers,body:JSON.stringify(body),credentials:'same-origin'});
  let data={};try{data=await response.json()}catch(_){}
- if(!response.ok)throw new Error(data.detail||'Request could not be completed');
+ if(!response.ok){const requestId=response.headers.get('X-JAS-SI-Request-ID')||response.headers.get('X-Request-ID');throw new Error((data.detail||'Request could not be completed')+(requestId?' (Request ID: '+requestId+')':''));}
  return data;
 }
 function showAccount(data){

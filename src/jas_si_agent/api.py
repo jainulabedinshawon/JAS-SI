@@ -1808,6 +1808,30 @@ def customer_list_api_keys(request: Request) -> dict:
     return {"items": keys, "count": len(keys)}
 
 
+def _log_customer_api_key_failure(request: Request, phase: str, exc: Exception) -> None:
+    """Log safe API-key issuance diagnostics; never log exception messages or secrets."""
+    payload = {
+        "event_type": "customer_api_key_creation_failure",
+        "phase": phase,
+        "exception_type": type(exc).__name__,
+        "request_id": getattr(request.state, "request_id", "unknown"),
+    }
+    cause = exc.__cause__ or exc.__context__
+    for _ in range(4):
+        if cause is None:
+            break
+        sqlstate = getattr(cause, "sqlstate", None)
+        if isinstance(sqlstate, str) and re.fullmatch(r"[0-9A-Z]{5}", sqlstate):
+            payload["database_sqlstate"] = sqlstate
+            break
+        cause = cause.__cause__ or cause.__context__
+    try:
+        logger.error(json.dumps(payload, separators=(",", ":"), sort_keys=True))
+    except Exception:
+        # Diagnostic logging must never change the fail-closed outcome.
+        pass
+
+
 @app.post(
     "/v1/customer/api-keys",
     status_code=201,
@@ -1823,14 +1847,42 @@ def customer_create_api_key(payload: CustomerApiKeyCreateRequest, request: Reque
     scopes = frozenset(payload.scopes)
     if not scopes or not scopes.issubset(ALLOWED_SCOPES):
         raise HTTPException(status_code=422, detail="One or more API key scopes are invalid")
-    registry = _get_customer_api_key_registry()
-    expires_at = datetime.now(timezone.utc) + timedelta(days=payload.expires_in_days)
-    try:
-        issued = registry.customer_issue_key(session_token, name, scopes, expires_at)
-    except ApiKeyError:
-        raise HTTPException(status_code=503, detail="Customer API key could not be created") from None
+
+    request_id = getattr(request.state, "request_id", None)
+    if not isinstance(request_id, str) or not request_id:
+        request_id = str(uuid.uuid4())
+    # Keep the response identifier and sanitized failure log correlated even
+    # when the request-ID middleware did not populate request.state.
+    request.state.request_id = request_id
+    response.headers["X-JAS-SI-Request-ID"] = request_id
     response.headers["Cache-Control"] = "no-store"
     response.headers["Pragma"] = "no-cache"
+
+    phase = "registry_initialization"
+    try:
+        registry = _get_customer_api_key_registry()
+        if (
+            settings.environment == "preview"
+            and os.getenv("VERCEL_ENV", "").strip().lower() == "preview"
+        ):
+            phase = "preview_connection_probe"
+            registry.preview_connection_probe()
+
+        phase = "database_issue"
+        expires_at = datetime.now(timezone.utc) + timedelta(days=payload.expires_in_days)
+        issued = registry.customer_issue_key(session_token, name, scopes, expires_at)
+    except Exception as exc:
+        _log_customer_api_key_failure(request, phase, exc)
+        raise HTTPException(
+            status_code=503,
+            detail="Customer API key could not be created",
+            headers={
+                "X-JAS-SI-Request-ID": request_id,
+                "Cache-Control": "no-store",
+                "Pragma": "no-cache",
+            },
+        ) from None
+
     return {
         "key_id": str(issued.key_id), "key_name": name, "key_prefix": issued.prefix,
         "token": issued.token, "scopes": sorted(scopes),
