@@ -275,7 +275,7 @@ class GitHubInstallationReconcilerTests(unittest.TestCase):
             suspended=False, repositories=(),
         ))
         reconciler = TwoClaimReconciler(github)
-        with self.assertLogs("jas_si_agent.github_installation_reconciler", level="WARNING") as captured:
+        with self.assertLogs("jas_si.github_installation_reconciler", level="WARNING") as captured:
             result = reconciler.process_pending_claims()
         self.assertEqual(result["claimed"], 2)
         self.assertEqual(result["reconciled"], 1)
