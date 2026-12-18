@@ -446,6 +446,8 @@ class TestCustomerIdentityApi(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json()["detail"], "Customer API key could not be created")
         self.assertTrue(response.headers.get("X-JAS-SI-Request-ID"))
+        self.assertEqual(response.headers.get("Cache-Control"), "no-store")
+        self.assertEqual(response.headers.get("Pragma"), "no-cache")
         self.assertNotIn("private DSN", response.text)
         self.assertNotIn("secret material", response.text)
         logged = " ".join(str(call) for call in log_error.call_args_list)
@@ -479,6 +481,7 @@ class TestCustomerIdentityApi(unittest.TestCase):
         self.assertIn('id="key-scope" required', response.text)
         self.assertIn('value="" selected disabled', response.text)
         self.assertIn("Choose exactly one permission", response.text)
+        self.assertIn("response.headers.get('X-Request-ID')", response.text)
 
 
     def test_vercel_preserved_client_ip_takes_precedence_over_generic_forwarded_header(self):
