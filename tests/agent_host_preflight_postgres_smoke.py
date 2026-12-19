@@ -24,6 +24,9 @@ VERIFIER_FUNCTIONS = (
     "public.jas_si_agent_task_verification_record_inconclusive(uuid,uuid,uuid,text)",
     "public.jas_si_agent_task_verification_release(uuid,uuid,uuid)",
     "public.jas_si_agent_task_finalize_success(uuid,uuid,uuid,uuid,text,bytea,jsonb,timestamptz)",
+    "public.jas_si_agent_evidence_request_claim(integer,integer)",
+    "public.jas_si_agent_evidence_request_record_inconclusive(uuid,uuid,uuid,uuid,text)",
+    "public.jas_si_agent_evidence_request_finalize_success(uuid,uuid,uuid,uuid,uuid,text,bytea,jsonb,timestamptz)",
 )
 
 ADMIN_DSN = os.environ["JAS_SI_TEST_ADMIN_DSN"]
@@ -56,6 +59,10 @@ def setup_database() -> None:
             cur.execute(
                 "CREATE TABLE public.jas_si_agent_evidence_records "
                 "(evidence_id uuid PRIMARY KEY, task_id uuid NOT NULL, payload jsonb)"
+            )
+            cur.execute(
+                "CREATE TABLE public.jas_si_agent_evidence_requests "
+                "(request_id uuid PRIMARY KEY, task_id uuid NOT NULL, payload jsonb)"
             )
             for signature in WORKER_FUNCTIONS + VERIFIER_FUNCTIONS:
                 name, args = signature.removeprefix("public.").split("(", 1)
