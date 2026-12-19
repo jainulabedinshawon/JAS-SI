@@ -23,6 +23,9 @@ VERIFIER_FUNCTIONS = (
     "public.jas_si_agent_task_verification_record_inconclusive(uuid,uuid,uuid,text)",
     "public.jas_si_agent_task_verification_release(uuid,uuid,uuid)",
     "public.jas_si_agent_task_finalize_success(uuid,uuid,uuid,uuid,text,bytea,jsonb,timestamptz)",
+    "public.jas_si_agent_evidence_request_claim(integer,integer)",
+    "public.jas_si_agent_evidence_request_record_inconclusive(uuid,uuid,uuid,uuid,text)",
+    "public.jas_si_agent_evidence_request_finalize_success(uuid,uuid,uuid,uuid,uuid,text,bytea,jsonb,timestamptz)",
 )
 
 
@@ -42,7 +45,7 @@ class AgentTaskHostPreflightTests(unittest.TestCase):
         return (
             login, role, False, False, False, False, False,
             *([True] * routine_count),
-            *([False] * 22),
+            *([False] * 33),
         )
 
     def test_worker_preflight_checks_role_and_all_worker_routines(self):
@@ -82,7 +85,7 @@ class AgentTaskHostPreflightTests(unittest.TestCase):
 
     def test_verifier_preflight_checks_separate_role_and_all_lifecycle_routines(self):
         self.cursor.fetchone.return_value = self.valid_row(
-            "jas_si_agent_verifier_login", "jas_si_agent_verifier", 4
+            "jas_si_agent_verifier_login", "jas_si_agent_verifier", 7
         )
         verify_agent_host_database_access(
             "postgresql://not-logged",
@@ -108,7 +111,7 @@ class AgentTaskHostPreflightTests(unittest.TestCase):
 
     def test_accepts_validated_per_instance_verifier_login(self):
         self.cursor.fetchone.return_value = self.valid_row(
-            "jas_si_agent_verifier_login_instance_02", "jas_si_agent_verifier", 4
+            "jas_si_agent_verifier_login_instance_02", "jas_si_agent_verifier", 7
         )
         verify_agent_host_database_access(
             "postgresql://not-logged",
@@ -219,9 +222,24 @@ class AgentTaskHostPreflightTests(unittest.TestCase):
 
     def test_rejects_verifier_direct_task_insert_privilege(self):
         row = list(self.valid_row(
-            "jas_si_agent_verifier_login", "jas_si_agent_verifier", 4
+            "jas_si_agent_verifier_login", "jas_si_agent_verifier", 7
         ))
-        row[7 + 4 + 1] = True
+        row[7 + 7 + 1] = True
+        self.cursor.fetchone.return_value = tuple(row)
+        with self.assertRaises(AgentHostPreflightError):
+            verify_agent_host_database_access(
+                "postgresql://not-logged",
+                capability_role="jas_si_agent_verifier",
+                expected_login="jas_si_agent_verifier_login",
+                required_functions=VERIFIER_FUNCTIONS,
+            )
+
+    def test_rejects_verifier_direct_evidence_request_insert_privilege(self):
+        row = list(self.valid_row(
+            "jas_si_agent_verifier_login", "jas_si_agent_verifier", 7
+        ))
+        # The third table group is evidence_requests; INSERT follows SELECT.
+        row[7 + 7 + 22 + 1] = True
         self.cursor.fetchone.return_value = tuple(row)
         with self.assertRaises(AgentHostPreflightError):
             verify_agent_host_database_access(
@@ -233,9 +251,9 @@ class AgentTaskHostPreflightTests(unittest.TestCase):
 
     def test_rejects_verifier_evidence_column_update(self):
         row = list(self.valid_row(
-            "jas_si_agent_verifier_login", "jas_si_agent_verifier", 4
+            "jas_si_agent_verifier_login", "jas_si_agent_verifier", 7
         ))
-        row[7 + 4 + 11 + 9] = True
+        row[7 + 7 + 11 + 9] = True
         self.cursor.fetchone.return_value = tuple(row)
         with self.assertRaises(AgentHostPreflightError):
             verify_agent_host_database_access(
@@ -247,10 +265,10 @@ class AgentTaskHostPreflightTests(unittest.TestCase):
 
     def test_rejects_missing_inconclusive_lifecycle_function_grant(self):
         row = list(self.valid_row(
-            "jas_si_agent_verifier_login", "jas_si_agent_verifier", 4
+            "jas_si_agent_verifier_login", "jas_si_agent_verifier", 7
         ))
         # Routine grant columns follow seven identity/role safety fields:
-        # claim=7, inconclusive=8, release=9, finalize=10.
+        # task claim=7, inconclusive=8, release=9, finalize=10; evidence-request routines=11–13.
         row[8] = False
         self.cursor.fetchone.return_value = tuple(row)
         with self.assertRaises(AgentHostPreflightError):
