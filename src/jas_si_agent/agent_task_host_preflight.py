@@ -5,6 +5,24 @@ from collections.abc import Sequence
 import re
 
 
+_WORKER_ROUTINES = frozenset({
+    "public.jas_si_agent_task_claim(uuid,integer)",
+    "public.jas_si_agent_task_renew(uuid,uuid,bigint,integer)",
+    "public.jas_si_agent_task_ack_cancel(uuid,uuid,bigint)",
+    "public.jas_si_agent_task_report(uuid,uuid,bigint,jsonb)",
+    "public.jas_si_agent_task_fail(uuid,uuid,bigint,text,integer)",
+})
+_VERIFIER_ROUTINES = frozenset({
+    "public.jas_si_agent_task_verification_claim(integer,integer)",
+    "public.jas_si_agent_task_verification_record_inconclusive(uuid,uuid,uuid,text)",
+    "public.jas_si_agent_task_verification_release(uuid,uuid,uuid)",
+    "public.jas_si_agent_task_finalize_success(uuid,uuid,uuid,uuid,text,bytea,jsonb,timestamptz)",
+    "public.jas_si_agent_evidence_request_claim(integer,integer)",
+    "public.jas_si_agent_evidence_request_record_inconclusive(uuid,uuid,uuid,uuid,text)",
+    "public.jas_si_agent_evidence_request_finalize_success(uuid,uuid,uuid,uuid,uuid,text,bytea,jsonb,timestamptz)",
+})
+
+
 class AgentHostPreflightError(RuntimeError):
     """Raised with a fixed, non-sensitive reason code when host ACL checks fail."""
 
@@ -40,12 +58,16 @@ def verify_agent_host_database_access(
         or re.fullmatch(expected_login_patterns[capability_role], expected_login) is None
     ):
         raise AgentHostPreflightError("Agent host database identity is invalid", reason_code="identity_config_invalid")
-    if not required_functions or any(
-        not isinstance(item, str)
-        or not item.startswith("public.jas_si_agent_task_")
-        or "(" not in item
-        or not item.endswith(")")
-        for item in required_functions
+    allowed_routines = (
+        _WORKER_ROUTINES
+        if capability_role == "jas_si_agent_worker"
+        else _VERIFIER_ROUTINES
+    )
+    if (
+        not required_functions
+        or len(set(required_functions)) != len(required_functions)
+        or any(not isinstance(item, str) for item in required_functions)
+        or not set(required_functions).issubset(allowed_routines)
     ):
         raise AgentHostPreflightError("Agent host routine allowlist is invalid", reason_code="routine_allowlist_invalid")
 
@@ -61,6 +83,7 @@ def verify_agent_host_database_access(
     for table in (
         "public.jas_si_agent_tasks",
         "public.jas_si_agent_evidence_records",
+        "public.jas_si_agent_evidence_requests",
     ):
         for privilege in (
             "SELECT", "INSERT", "UPDATE", "DELETE",
