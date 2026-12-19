@@ -160,6 +160,23 @@ def main() -> None:
                 "FROM jas_si_agent_verifier"
             )
             cur.execute(
+                "GRANT INSERT ON public.jas_si_agent_evidence_requests "
+                "TO jas_si_agent_verifier"
+            )
+    expect_denied(
+        "Verifier evidence-request table INSERT",
+        VERIFIER_DSN,
+        "jas_si_agent_verifier",
+        "jas_si_agent_verifier_login",
+        VERIFIER_FUNCTIONS,
+    )
+    with psycopg.connect(ADMIN_DSN, autocommit=True) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "REVOKE INSERT ON public.jas_si_agent_evidence_requests "
+                "FROM jas_si_agent_verifier"
+            )
+            cur.execute(
                 "GRANT TRUNCATE ON public.jas_si_agent_tasks TO jas_si_agent_worker"
             )
     expect_denied(
