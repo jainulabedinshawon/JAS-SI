@@ -38,6 +38,17 @@ class CustomerPortalUiTests(unittest.TestCase):
         self.assertIn("Revoke this API key?", response.text)
         self.assertIn("button.disabled=true", response.text)
 
+    def test_portal_maps_api_key_list_failures_to_safe_status_messages(self):
+        response = self.client.get("/customer")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("function apiKeyListErrorMessage(response,data)", response.text)
+        self.assertIn("Your customer session has expired.", response.text)
+        self.assertIn("Your customer account is not permitted", response.text)
+        self.assertIn("Customer API key management is not configured", response.text)
+        self.assertIn("Could not load API keys (HTTP '+response.status+').", response.text)
+        self.assertIn("X-JAS-SI-Request-ID", response.text)
+        self.assertIn("new Set([", response.text)
+
     def test_portal_displays_api_key_id_without_exposing_secret(self):
         response = self.client.get("/customer")
         self.assertEqual(response.status_code, 200)
