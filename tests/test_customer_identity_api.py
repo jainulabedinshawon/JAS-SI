@@ -384,6 +384,27 @@ class TestCustomerIdentityApi(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         probe.assert_called_once_with()
 
+    def test_customer_api_key_list_preserves_sanitized_registry_configuration_error(self):
+        self.client.post(
+            "/v1/customer/session", json={"token": self.store.login_link.token}
+        )
+        with patch.object(
+            api,
+            "_get_customer_api_key_registry",
+            side_effect=api.HTTPException(
+                status_code=503,
+                detail="Customer API key management is not configured",
+            ),
+        ):
+            response = self.client.get("/v1/customer/api-keys")
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            response.json()["detail"],
+            "Customer API key management is not configured",
+        )
+        self.assertNotIn("DATABASE_URL", response.text)
+        self.assertNotIn("PEPPER", response.text)
+
     def test_customer_api_key_list_sanitizes_unexpected_registry_failures(self):
         self.client.post(
             "/v1/customer/session", json={"token": self.store.login_link.token}

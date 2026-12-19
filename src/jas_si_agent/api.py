@@ -1459,8 +1459,11 @@ def customer_usage_events(
 def customer_list_api_keys(request: Request) -> dict:
     _require_customer_session(request)
     session_token = request.cookies.get("jassi_customer_session") or ""
+    # Preserve only the registry factory's already-sanitized HTTPException
+    # details (for example, missing configuration versus unavailable service).
+    # Do not let raw database or driver exceptions reach the client.
+    registry = _get_customer_api_key_registry()
     try:
-        registry = _get_customer_api_key_registry()
         if (
             settings.environment == "preview"
             and os.getenv("VERCEL_ENV", "").strip().lower() == "preview"
@@ -1470,10 +1473,10 @@ def customer_list_api_keys(request: Request) -> dict:
             registry.preview_connection_probe()
         keys = registry.customer_list_keys(session_token)
     except Exception:
-        # Registry construction can fail before customer_list_keys() is
-        # reached (for example, incomplete runtime configuration). Keep every
-        # backend failure inside the same sanitized availability boundary.
-        raise HTTPException(status_code=503, detail="Customer API keys are temporarily unavailable") from None
+        raise HTTPException(
+            status_code=503,
+            detail="Customer API keys are temporarily unavailable",
+        ) from None
     return {"items": keys, "count": len(keys)}
 
 
