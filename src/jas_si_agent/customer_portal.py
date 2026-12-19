@@ -273,6 +273,28 @@ document.getElementById('copy-new-key').addEventListener('click',async()=>{
  }catch(_){button.textContent='Select and copy the key'}
 });
 document.getElementById('hide-new-key').addEventListener('click',clearNewlyIssuedKey);
+async function copyKeyId(keyId,button){
+ const originalText=button.textContent;
+ try{
+  if(navigator.clipboard&&window.isSecureContext){
+   await navigator.clipboard.writeText(keyId);
+  }else{
+   const field=document.createElement('textarea');
+   field.value=keyId;field.setAttribute('readonly','');
+   field.style.position='fixed';field.style.opacity='0';
+   document.body.appendChild(field);
+   let copied=false;
+   try{field.select();copied=document.execCommand('copy')}
+   finally{field.remove()}
+   if(!copied)throw new Error('Clipboard copy was blocked');
+  }
+  button.textContent='Copied';
+ }catch(_){
+  button.textContent='Copy unavailable';
+ }finally{
+  window.setTimeout(()=>{button.textContent=originalText},2000);
+ }
+}
 async function loadApiKeys(){
  const list=document.getElementById('key-list');list.replaceChildren();
  try{
@@ -284,6 +306,13 @@ async function loadApiKeys(){
    const label=document.createElement('span');
    label.textContent=key.key_name+' · '+key.key_prefix+' · '+key.status;
    item.appendChild(label);
+   const identity=document.createElement('p');
+   identity.textContent='Key ID: '+key.key_id;
+   item.appendChild(identity);
+   const copy=document.createElement('button');copy.type='button';copy.className='secondary';
+   copy.textContent='Copy Key ID';
+   copy.addEventListener('click',()=>copyKeyId(key.key_id,copy));
+   item.appendChild(copy);
    if(key.status==='active'){
     const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent='Revoke';
     button.addEventListener('click',async()=>{
