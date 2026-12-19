@@ -38,6 +38,15 @@ class CustomerPortalUiTests(unittest.TestCase):
         self.assertIn("Revoke this API key?", response.text)
         self.assertIn("button.disabled=true", response.text)
 
+    def test_portal_displays_api_key_id_without_exposing_secret(self):
+        response = self.client.get("/customer")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Key ID: '+key.key_id", response.text)
+        self.assertIn("Copy Key ID", response.text)
+        self.assertIn("navigator.clipboard.writeText(keyId)", response.text)
+        self.assertIn("key.key_prefix", response.text)
+        self.assertNotIn("key.token", response.text)
+
 
 if __name__ == "__main__":
     unittest.main()
