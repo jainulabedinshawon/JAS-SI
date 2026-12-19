@@ -65,8 +65,8 @@ def verify_agent_host_database_access(
     )
     if (
         not required_functions
-        or len(set(required_functions)) != len(required_functions)
         or any(not isinstance(item, str) for item in required_functions)
+        or len(set(required_functions)) != len(required_functions)
         or not set(required_functions).issubset(allowed_routines)
     ):
         raise AgentHostPreflightError("Agent host routine allowlist is invalid", reason_code="routine_allowlist_invalid")
