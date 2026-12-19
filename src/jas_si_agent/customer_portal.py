@@ -295,11 +295,34 @@ async function copyKeyId(keyId,button){
   window.setTimeout(()=>{button.textContent=originalText},2000);
  }
 }
+function apiKeyListErrorMessage(response,data){
+ const requestId=response.headers.get('X-JAS-SI-Request-ID')||response.headers.get('X-Request-ID');
+ let message;
+ if(response.status===401){
+  message='Your customer session has expired. Sign in again to view API keys.';
+ }else if(response.status===403){
+  message='Your customer account is not permitted to manage API keys.';
+ }else if(response.status===503){
+  const safeDetails=new Set([
+   'Customer API key management is not configured',
+   'Customer API key management is unavailable',
+   'Customer API key management is temporarily unavailable',
+   'Customer API keys are temporarily unavailable'
+  ]);
+  message=safeDetails.has(data.detail)?data.detail:'API-key service is temporarily unavailable.';
+ }else{
+  message='Could not load API keys (HTTP '+response.status+').';
+ }
+ return message+(requestId?' (Request ID: '+requestId+')':'');
+}
 async function loadApiKeys(){
  const list=document.getElementById('key-list');list.replaceChildren();
  try{
   const response=await fetch('/v1/customer/api-keys',{credentials:'same-origin'});
-  if(!response.ok)throw new Error('API key management is not enabled for this account yet.');
+  if(!response.ok){
+   let data={};try{data=await response.json()}catch(_){}
+   throw new Error(apiKeyListErrorMessage(response,data));
+  }
   const data=await response.json();
   for(const key of data.items){
    const item=document.createElement('li');
