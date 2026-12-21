@@ -27,6 +27,7 @@ from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
 from math import ceil
 from typing import Deque, Dict, Literal, Optional
+from urllib.parse import urlsplit
 
 from fastapi import (
     Depends,
@@ -66,7 +67,10 @@ from jas_si_agent.live_demo import LIVE_GITHUB_DEMO_HTML
 from jas_si_agent.api_key_registry import (
     ALLOWED_SCOPES,
     ApiKeyError,
+    PEPPER_VERSION,
     PostgresApiKeyRegistry,
+    _digest,
+    parse_token,
 )
 from jas_si_agent.usage_meter import PostgresUsageMeter, UsageQuotaExceeded
 from jas_si_agent.agent_task_store import (
@@ -2666,4 +2670,120 @@ async def receive_github_webhook(request: Request) -> JSONResponse:
             "duplicate": not receipt.inserted,
             "state": receipt.status,
         },
+    )
+
+
+# Temporary, fail-closed Staging-only diagnostic. Remove after one authorized check.
+_STAGING_AUTH_DIAGNOSTIC_BRANCH = "feat/staging-one-time-agent-task-gate-v1"
+_STAGING_AUTH_DIAGNOSTIC_DB_HOST = (
+    "ep-flat-brook-b3c3jzdw.c-4.ap-southeast-1.aws.neon.tech"
+)
+_STAGING_AUTH_DIAGNOSTIC_HEADERS = {
+    "Cache-Control": "no-store",
+    "Pragma": "no-cache",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+}
+
+
+@app.post("/_internal/staging-auth-diagnostics", include_in_schema=False)
+async def staging_auth_diagnostics(
+    request: Request,
+    diagnostic_token: Optional[str] = Header(
+        default=None,
+        alias="X-JAS-SI-Staging-Diagnostic-Token",
+    ),
+) -> JSONResponse:
+    """Return two booleans only; never authenticate or mutate API-key state."""
+    configured_token = os.getenv("JAS_SI_STAGING_AUTH_DIAGNOSTICS_TOKEN")
+    enabled = os.getenv("JAS_SI_STAGING_AUTH_DIAGNOSTICS_ENABLED") == "true"
+    branch = os.getenv("VERCEL_GIT_COMMIT_REF")
+    platform_environment = os.getenv("VERCEL_ENV")
+
+    # Require both app and platform environment, plus the exact staging branch.
+    # Missing configuration, Production, and every other Preview fail as 404.
+    if (
+        settings.environment != "preview"
+        or platform_environment != "preview"
+        or branch != _STAGING_AUTH_DIAGNOSTIC_BRANCH
+        or not enabled
+        or not isinstance(configured_token, str)
+        or len(configured_token) < 32
+        or not isinstance(diagnostic_token, str)
+        or not hmac.compare_digest(diagnostic_token, configured_token)
+    ):
+        return JSONResponse(
+            status_code=404,
+            content={"detail": "Not found"},
+            headers=_STAGING_AUTH_DIAGNOSTIC_HEADERS,
+        )
+
+    matches_staging_endpoint: Optional[bool] = None
+    if isinstance(settings.database_url, str) and settings.database_url:
+        try:
+            runtime_host = urlsplit(settings.database_url).hostname
+            if runtime_host:
+                matches_staging_endpoint = (
+                    runtime_host.lower() == _STAGING_AUTH_DIAGNOSTIC_DB_HOST
+                )
+        except Exception:
+            matches_staging_endpoint = None
+
+    digest_matches: Optional[bool] = None
+    try:
+        # The request body is held only in memory and is never logged or audited.
+        raw_body = await request.body()
+        if len(raw_body) <= 1024:
+            payload = json.loads(raw_body.decode("utf-8"))
+            api_key = payload.get("api_key") if isinstance(payload, dict) else None
+            if (
+                isinstance(payload, dict)
+                and set(payload) == {"api_key"}
+                and isinstance(api_key, str)
+                and len(api_key) <= 256
+            ):
+                try:
+                    key_id, secret = parse_token(api_key)
+                except ApiKeyError:
+                    digest_matches = False
+                else:
+                    if settings.database_url and settings.api_key_pepper:
+                        import psycopg
+
+                        candidate_digest = _digest(secret, settings.api_key_pepper)
+                        # SET TRANSACTION READ ONLY is the first SQL statement.
+                        # This direct lookup intentionally avoids authenticate(),
+                        # whose database routine updates last_used_at.
+                        with psycopg.connect(settings.database_url) as connection:
+                            with connection.cursor() as cursor:
+                                cursor.execute("SET TRANSACTION READ ONLY")
+                                cursor.execute(
+                                    "SELECT secret_digest, pepper_version "
+                                    "FROM public.jas_si_api_keys WHERE key_id = %s",
+                                    (key_id,),
+                                )
+                                row = cursor.fetchone()
+                        if row is None:
+                            digest_matches = False
+                        elif int(row[1]) != PEPPER_VERSION:
+                            digest_matches = False
+                        else:
+                            stored_digest = bytes(row[0])
+                            digest_matches = (
+                                len(stored_digest) == 32
+                                and hmac.compare_digest(
+                                    candidate_digest,
+                                    stored_digest,
+                                )
+                            )
+    except Exception:
+        # Fail closed without exposing SQL, DSN, key, pepper, or digest details.
+        digest_matches = None
+
+    return JSONResponse(
+        content={
+            "matches_staging_endpoint": matches_staging_endpoint,
+            "digest_matches": digest_matches,
+        },
+        headers=_STAGING_AUTH_DIAGNOSTIC_HEADERS,
     )
