@@ -26,6 +26,15 @@ _GITHUB_OAUTH_KEY_VERSION_RE = re.compile(r"^[A-Za-z0-9._-]{1,32}$")
 _MIN_API_RATE_LIMIT_PEPPER_BYTES = 32
 
 
+def _branch_metadata_parity(deployment_branch: Optional[str], expected_database_branch: Optional[str]) -> Optional[bool]:
+    """Compare declared branch labels only; this does not attest the live DB target."""
+    deployment = deployment_branch.strip() if isinstance(deployment_branch, str) else ""
+    expected = expected_database_branch.strip() if isinstance(expected_database_branch, str) else ""
+    if not deployment or not expected:
+        return None
+    return deployment == expected
+
+
 def _read_bool(name: str, default: bool = False) -> bool:
     raw = os.getenv(name)
     if raw is None:
@@ -229,6 +238,9 @@ class Settings:
     environment: str = "development"
     api_enabled: bool = False
     agent_task_one_time_gate_enabled: bool = False
+    # None means deployment/database branch metadata parity is NOT VERIFIED.
+    # A match compares declared labels; it is not proof of the live DB identity.
+    database_branch_metadata_parity: Optional[bool] = None
     api_key: Optional[str] = None
     api_key_pepper: Optional[bytes] = field(default=None, repr=False)
     rate_limit_requests: int = 60
@@ -336,6 +348,10 @@ class Settings:
             agent_task_one_time_gate_enabled=_read_bool(
                 "JAS_SI_AGENT_TASK_ONE_TIME_GATE_ENABLED",
                 False,
+            ),
+            database_branch_metadata_parity=_branch_metadata_parity(
+                os.getenv("VERCEL_GIT_COMMIT_REF"),
+                os.getenv("JAS_SI_EXPECTED_DATABASE_BRANCH"),
             ),
             api_key=api_key,
             api_key_pepper=api_key_pepper,
