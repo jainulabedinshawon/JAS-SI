@@ -62,9 +62,9 @@ class PostgresUsageMeter:
             raise ValueError("Authenticated API key ID must be a UUID") from None
         if not isinstance(candidate_digest, bytes) or len(candidate_digest) != 32:
             raise ValueError("Authenticated API-key digest must be 32 bytes")
-        if required_scope not in {"authorization:check", "outcomes:submit", "github:evidence:verify"}:
+        if required_scope not in {"authorization:check", "outcomes:submit", "github:evidence:verify", "agent:tasks:write"}:
             raise ValueError("Unsupported server-mapped usage scope")
-        if operation not in {"authorization.evaluate", "outcome.submit", "github.evidence.verify"}:
+        if operation not in {"authorization.evaluate", "outcome.submit", "github.evidence.verify", "agent.task.submit"}:
             raise ValueError("Unsupported usage operation")
         if units != 1:
             raise ValueError("Usage units must be exactly one")
