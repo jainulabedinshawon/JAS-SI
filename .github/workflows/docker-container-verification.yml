@@ -125,6 +125,39 @@ jobs:
           [[ "$worker_cmd" == *"agent_task_worker_supervisor"* ]]
           [[ "$verifier_cmd" == *"agent_task_verifier_supervisor"* ]]
 
+      - name: Verify actual Worker and Verifier images fail closed without database configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          worker_log="$(mktemp)"
+          verifier_log="$(mktemp)"
+          cleanup() {
+            rm -f "${worker_log}" "${verifier_log}"
+          }
+          trap cleanup EXIT
+
+          set +e
+          docker run --rm jas-si-worker:ci >"${worker_log}" 2>&1
+          worker_status=$?
+          docker run --rm jas-si-verifier:ci >"${verifier_log}" 2>&1
+          verifier_status=$?
+          set -e
+
+          test "${worker_status}" -ne 0
+          test "${verifier_status}" -ne 0
+          grep -Fq "JAS_SI_AGENT_WORKER_DSN and JAS_SI_AGENT_WORKER_ID are required" "${worker_log}"
+          grep -Fq "JAS_SI_AGENT_VERIFIER_DSN is required" "${verifier_log}"
+
+          # Ensure this negative-path smoke test emits only generic configuration
+          # errors and never prints a DSN, token, or other credential.
+          if grep -Eiq '(postgres(ql)?://|password=|secret=|token=)' "${worker_log}" "${verifier_log}"; then
+            echo "Unexpected credential-shaped output from container startup"
+            exit 1
+          fi
+
+          echo "PASS: actual Worker and Verifier images fail closed before starting health servers when DB configuration is absent."
+
       - name: Verify Broker image user and TLS-only entrypoint
         shell: bash
         run: |
