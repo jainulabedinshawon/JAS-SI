@@ -59,6 +59,13 @@ class TestAgentTaskStoreValidation(unittest.TestCase):
         class FakeDatabaseError(Exception):
             sqlstate = "42501"
 
+            def __init__(self):
+                self.diag = type(
+                    "Diagnostic",
+                    (),
+                    {"message_primary": "Agent task API key is not authorized"},
+                )()
+
         class FakeCursor:
             def __enter__(self):
                 return self
@@ -102,6 +109,8 @@ class TestAgentTaskStoreValidation(unittest.TestCase):
         output = "\\n".join(captured.output)
         self.assertIn("exception_type=FakeDatabaseError", output)
         self.assertIn("sqlstate=42501", output)
+        self.assertIn("phase=database_api_key_authorization", output)
+        self.assertNotIn("Agent task API key is not authorized", output)
         self.assertNotIn("SECRET_DSN", output)
         self.assertNotIn("api-key", output)
         self.assertNotIn("request-payload", output)
