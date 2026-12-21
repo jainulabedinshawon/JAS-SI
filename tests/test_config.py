@@ -18,6 +18,37 @@ from jas_si_agent.config import Settings
 
 
 class TestTrustedAnchorEnvironmentConfig(unittest.TestCase):
+    def test_api_and_customer_api_key_dsns_remain_distinct(self) -> None:
+        env = {
+            "JAS_SI_DATABASE_URL": "postgresql://runtime.example/db",
+            "JAS_SI_CUSTOMER_API_KEY_DATABASE_URL": "postgresql://customer.example/db",
+            "JAS_SI_API_KEY_PEPPER": "p" * 40,
+        }
+        with patch.dict(os.environ, env, clear=True):
+            settings = Settings.from_env()
+        self.assertEqual(settings.database_url, env["JAS_SI_DATABASE_URL"])
+        self.assertEqual(settings.customer_api_key_database_url, env["JAS_SI_CUSTOMER_API_KEY_DATABASE_URL"])
+        self.assertNotEqual(settings.database_url, settings.customer_api_key_database_url)
+
+    def test_branch_metadata_parity_is_not_verified_when_metadata_is_missing(self) -> None:
+        with patch.dict(os.environ, {}, clear=True):
+            settings = Settings.from_env()
+        self.assertIsNone(settings.database_branch_metadata_parity)
+
+    def test_branch_metadata_parity_is_boolean_when_both_labels_exist(self) -> None:
+        with patch.dict(os.environ, {
+            "VERCEL_GIT_COMMIT_REF": "feat/staging-one-time-agent-task-gate-v1",
+            "JAS_SI_EXPECTED_DATABASE_BRANCH": "feat/staging-one-time-agent-task-gate-v1",
+        }, clear=True):
+            matching = Settings.from_env()
+        self.assertIs(matching.database_branch_metadata_parity, True)
+        with patch.dict(os.environ, {
+            "VERCEL_GIT_COMMIT_REF": "main",
+            "JAS_SI_EXPECTED_DATABASE_BRANCH": "feat/staging-one-time-agent-task-gate-v1",
+        }, clear=True):
+            mismatching = Settings.from_env()
+        self.assertIs(mismatching.database_branch_metadata_parity, False)
+
     def test_standalone_github_app_id_is_ignored_when_oauth_is_disabled(self) -> None:
         with patch.dict(os.environ, {"JAS_SI_GITHUB_APP_ID": "5818164"}, clear=True):
             settings = Settings.from_env()
