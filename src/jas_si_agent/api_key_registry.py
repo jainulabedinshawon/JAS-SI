@@ -119,6 +119,10 @@ class PostgresApiKeyRegistry:
         self._dsn = normalized_dsn
         self._pepper = pepper
         self._customer_session_pepper = customer_session_pepper
+
+    def _api_key_digest(self, secret: bytes) -> bytes:
+        """Derive the API-key candidate digest identically for issue and auth."""
+        return self._api_key_digest(secret)
         if customer_session_pepper is not None and (not isinstance(customer_session_pepper, bytes) or len(customer_session_pepper) < 32):
             raise ApiKeyError("Customer session pepper must contain at least 32 bytes")
 
@@ -643,7 +647,7 @@ class PostgresApiKeyRegistry:
         secret = secrets.token_bytes(KEY_SECRET_BYTES)
         token = f"{KEY_PREFIX}{key_id.hex}_{_encode_secret(secret)}"
         prefix = f"{KEY_PREFIX}{key_id.hex}"
-        digest = _digest(secret, self._pepper)
+        digest = self._api_key_digest(secret)
 
         try:
             with self._connect(psycopg) as connection:
@@ -967,7 +971,7 @@ class PostgresApiKeyRegistry:
 
         import psycopg
 
-        candidate_digest = _digest(secret, self._pepper)
+        candidate_digest = self._api_key_digest(secret)
         try:
             with self._connect(psycopg) as connection:
                 with connection.cursor() as cursor:
