@@ -2710,7 +2710,11 @@ async def staging_auth_diagnostics(
         or not isinstance(configured_token, str)
         or len(configured_token) < 32
         or not isinstance(diagnostic_token, str)
-        or not hmac.compare_digest(diagnostic_token, configured_token)
+        or len(diagnostic_token) > 256
+        or not hmac.compare_digest(
+            diagnostic_token.encode("utf-8"),
+            configured_token.encode("utf-8"),
+        )
     ):
         return JSONResponse(
             status_code=404,
@@ -2732,9 +2736,12 @@ async def staging_auth_diagnostics(
     digest_matches: Optional[bool] = None
     try:
         # The request body is held only in memory and is never logged or audited.
-        raw_body = await request.body()
-        if len(raw_body) <= 1024:
-            payload = json.loads(raw_body.decode("utf-8"))
+        raw_body = bytearray()
+        async for chunk in request.stream():
+            raw_body.extend(chunk)
+            if len(raw_body) > 1024:
+                raise ValueError("diagnostic body too large")
+        payload = json.loads(bytes(raw_body).decode("utf-8"))
             api_key = payload.get("api_key") if isinstance(payload, dict) else None
             if (
                 isinstance(payload, dict)
@@ -2757,6 +2764,12 @@ async def staging_auth_diagnostics(
                         with psycopg.connect(settings.database_url) as connection:
                             with connection.cursor() as cursor:
                                 cursor.execute("SET TRANSACTION READ ONLY")
+                                # Use the existing narrowly-scoped auth-owner role.
+                                # The read-only transaction prevents its UPDATE grant
+                                # from changing last_used_at.
+                                cursor.execute(
+                                    "SET LOCAL ROLE jas_si_api_key_auth_owner"
+                                )
                                 cursor.execute(
                                     "SELECT secret_digest, pepper_version "
                                     "FROM public.jas_si_api_keys WHERE key_id = %s",
