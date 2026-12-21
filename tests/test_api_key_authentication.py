@@ -250,6 +250,33 @@ class TestTenantApiKeyAuthentication(unittest.TestCase):
         self.assertNotIn("candidate_digest", response.text)
         self.assertNotIn((b"c" * 32).hex(), response.text)
 
+    def test_agent_task_submission_requires_agent_tasks_write_scope(self):
+        with patch.object(api, "PostgresApiKeyRegistry") as registry:
+            registry.return_value.authenticate.return_value = self._auth_result(
+                ["agent:tasks:read"]
+            )
+            response = self.client.post(
+                "/v1/agent/tasks",
+                headers={"X-API-Key": self.token},
+                json={"task_type": "research", "input_payload": {"question": "test"}},
+            )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.json()["detail"], "API key does not have the required scope")
+        self.assertEqual(self.fake_meter.calls, [])
+
+    def test_agent_task_read_requires_agent_tasks_read_scope(self):
+        with patch.object(api, "PostgresApiKeyRegistry") as registry:
+            registry.return_value.authenticate.return_value = self._auth_result(
+                ["agent:tasks:write"]
+            )
+            response = self.client.get(
+                "/v1/agent/tasks/00000000-0000-0000-0000-000000000080",
+                headers={"X-API-Key": self.token},
+            )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.json()["detail"], "API key does not have the required scope")
+        self.assertEqual(self.fake_meter.calls, [])
+
     def test_registry_outage_fails_closed_with_503(self):
         with patch.object(api, "PostgresApiKeyRegistry") as registry:
             registry.return_value.authenticate.side_effect = RuntimeError("db down")
