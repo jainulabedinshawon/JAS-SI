@@ -7,11 +7,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Mapping
+
+
+logger = logging.getLogger(__name__)
 
 
 class AgentTaskStoreError(RuntimeError):
@@ -282,6 +286,13 @@ class PostgresAgentTaskStore:
         except AgentTaskStoreError:
             raise
         except Exception as exc:
+            # Emit only non-sensitive failure metadata; never log DSNs, API-key
+            # material, request payloads, or database exception messages.
+            logger.error(
+                "agent task persistence failed (exception_type=%s, sqlstate=%s)",
+                type(exc).__name__,
+                getattr(exc, "sqlstate", None) or "unavailable",
+            )
             if getattr(exc, "sqlstate", None) == "22023":
                 raise AgentTaskIdempotencyConflict(
                     "Idempotency key conflicts with a different request"
