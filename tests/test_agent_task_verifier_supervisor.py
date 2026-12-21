@@ -85,6 +85,7 @@ class VerifierSupervisorTests(unittest.TestCase):
 
     def test_evidence_recollection_failure_revokes_readiness(self):
         state = AgentHostHealthState()
+        state.mark_success()  # Begin READY; recollection failure must revoke it.
         verified = type("Batch", (), {"scanned": 0, "finalized": 0, "inconclusive": 0, "lost_finalization_race": 0})()
         recollector = FakeEvidenceRecollector([RuntimeError("private DSN must not leak")])
         verifier = FakeVerifier([verified])
@@ -99,6 +100,7 @@ class VerifierSupervisorTests(unittest.TestCase):
 
     def test_readiness_recovers_after_both_verification_and_recollection_succeed(self):
         state = AgentHostHealthState()
+        state.mark_success()  # Recovery must work after READY was revoked.
         verified = type("Batch", (), {"scanned": 0, "finalized": 0, "inconclusive": 0, "lost_finalization_race": 0})()
         recollected = type("Batch", (), {"scanned": 0, "finalized": 0, "inconclusive": 0, "lost_claim": 0})()
         recollector = FakeEvidenceRecollector([RuntimeError("temporary failure"), recollected])
