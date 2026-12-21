@@ -52,6 +52,15 @@ class TestApiKeyPrimitives(unittest.TestCase):
         self.assertEqual(_digest(secret, pepper), _digest(secret, pepper))
         self.assertNotEqual(_digest(secret, pepper), _digest(secret, b"q" * 32))
 
+    def test_issue_and_auth_share_one_deterministic_api_key_digest_helper(self):
+        from jas_si_agent.api_key_registry import PEPPER_VERSION, PostgresApiKeyRegistry
+        secret = bytes(range(32))
+        pepper = b"p" * 32
+        registry = PostgresApiKeyRegistry("postgresql://unused", pepper)
+        expected = _digest(secret, pepper)
+        self.assertEqual(registry._api_key_digest(secret), expected)
+        self.assertEqual(PEPPER_VERSION, 1)
+
     def test_short_pepper_rejected(self):
         with self.assertRaises(ApiKeyError):
             _digest(b"s" * 32, b"short")

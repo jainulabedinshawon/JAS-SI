@@ -112,6 +112,23 @@ class TestTenantApiKeyAuthentication(unittest.TestCase):
             candidate_digest=b"c" * 32,
         )
 
+    def test_customer_api_key_registry_uses_its_explicit_dsn_without_runtime_fallback(self):
+        customer_dsn = "postgresql://customer.example/db"
+        customer_pepper = b"customer-session-pepper-is-long-enough"
+        settings = replace(
+            self.settings,
+            database_url="postgresql://runtime.example/db",
+            customer_api_key_database_url=customer_dsn,
+            customer_token_pepper=customer_pepper,
+        )
+        with patch.object(api, "settings", settings), patch.object(api, "PostgresApiKeyRegistry") as registry:
+            api._get_customer_api_key_registry()
+        registry.assert_called_once_with(
+            customer_dsn,
+            settings.api_key_pepper,
+            customer_session_pepper=customer_pepper,
+        )
+
     def test_unknown_key_returns_generic_401(self):
         with patch.object(api, "PostgresApiKeyRegistry") as registry:
             registry.return_value.authenticate.return_value = None
