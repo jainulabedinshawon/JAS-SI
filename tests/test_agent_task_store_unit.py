@@ -59,7 +59,8 @@ class TestAgentTaskStoreValidation(unittest.TestCase):
         class FakeDatabaseError(Exception):
             sqlstate = "42501"
 
-            def __init__(self):
+            def __init__(self, *args):
+                super().__init__(*args)
                 self.diag = type(
                     "Diagnostic",
                     (),
