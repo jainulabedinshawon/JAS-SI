@@ -261,7 +261,7 @@ class TestTenantApiKeyAuthentication(unittest.TestCase):
                 json={"task_type": "research", "input_payload": {"question": "test"}},
             )
         self.assertEqual(response.status_code, 403)
-        self.assertEqual(response.json()["detail"], "API key does not have the required scope")
+        self.assertEqual(response.json()["detail"], "API key is not permitted to perform this operation")
         self.assertEqual(self.fake_meter.calls, [])
 
     def test_agent_task_read_requires_agent_tasks_read_scope(self):
@@ -274,7 +274,7 @@ class TestTenantApiKeyAuthentication(unittest.TestCase):
                 headers={"X-API-Key": self.token},
             )
         self.assertEqual(response.status_code, 403)
-        self.assertEqual(response.json()["detail"], "API key does not have the required scope")
+        self.assertEqual(response.json()["detail"], "API key is not permitted to perform this operation")
         self.assertEqual(self.fake_meter.calls, [])
 
     def test_registry_outage_fails_closed_with_503(self):
