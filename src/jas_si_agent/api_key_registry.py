@@ -119,12 +119,12 @@ class PostgresApiKeyRegistry:
         self._dsn = normalized_dsn
         self._pepper = pepper
         self._customer_session_pepper = customer_session_pepper
+        if customer_session_pepper is not None and (not isinstance(customer_session_pepper, bytes) or len(customer_session_pepper) < 32):
+            raise ApiKeyError("Customer session pepper must contain at least 32 bytes")
 
     def _api_key_digest(self, secret: bytes) -> bytes:
         """Derive the API-key candidate digest identically for issue and auth."""
-        return self._api_key_digest(secret)
-        if customer_session_pepper is not None and (not isinstance(customer_session_pepper, bytes) or len(customer_session_pepper) < 32):
-            raise ApiKeyError("Customer session pepper must contain at least 32 bytes")
+        return _digest(secret, self._pepper)
 
     def _connect(self, psycopg):
         """Activate the customer-key role only for logins explicitly granted it.
