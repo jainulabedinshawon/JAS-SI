@@ -24,12 +24,12 @@ classifiers = [
 ]
 
 dependencies = [
-    "fastapi==0.162.5",
-    "uvicorn==0.54.0",
+    "fastapi==0.168.3",
+    "uvicorn==0.58.0",
     "pydantic==2.14.4",
     "httpx==0.29.0",
-    "cryptography==51.0.0",
-    "psycopg[binary]==3.3.9",
+    "cryptography==51.0.1",
+    "psycopg[binary]==3.3.10",
 ]
 
 [project.optional-dependencies]
@@ -38,7 +38,7 @@ dev = [
     "build>=1.0",
 ]
 capability-runtime = [
-    "anycorn==0.20.1",
+    "anycorn==0.20.2",
 ]
 
 [project.scripts]
