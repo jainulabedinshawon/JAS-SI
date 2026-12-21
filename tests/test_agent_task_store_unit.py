@@ -128,6 +128,58 @@ class TestAgentTaskStoreValidation(unittest.TestCase):
             with self.subTest(payload=payload), self.assertRaises(ValueError):
                 self.store._validate_request(**{**self.valid(), "input_payload": payload})
 
+
+    def test_create_logs_only_exception_type_and_sqlstate(self):
+        class FakeDatabaseError(Exception):
+            sqlstate = "42501"
+
+        class FakeCursor:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def execute(self, query, params):
+                raise FakeDatabaseError("SECRET_DSN api-key request-payload")
+
+        class FakeConnection:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def cursor(self):
+                return FakeCursor()
+
+        psycopg = ModuleType("psycopg")
+        psycopg.connect = lambda dsn: FakeConnection()
+        psycopg_types = ModuleType("psycopg.types")
+        psycopg_json = ModuleType("psycopg.types.json")
+        psycopg_json.Jsonb = lambda value: value
+
+        modules = {
+            "psycopg": psycopg,
+            "psycopg.types": psycopg_types,
+            "psycopg.types.json": psycopg_json,
+        }
+        with patch.dict(sys.modules, modules):
+            with self.assertLogs("jas_si_agent.agent_task_store", level="ERROR") as captured:
+                with self.assertRaises(AgentTaskStoreError):
+                    self.store.create(
+                        api_key_id=uuid.uuid4(),
+                        candidate_digest=b"x" * 32,
+                        **self.valid(),
+                    )
+
+        output = "\\n".join(captured.output)
+        self.assertIn("exception_type=FakeDatabaseError", output)
+        self.assertIn("sqlstate=42501", output)
+        self.assertNotIn("SECRET_DSN", output)
+        self.assertNotIn("api-key", output)
+        self.assertNotIn("request-payload", output)
+
     def _psycopg_with_sqlstate(self, sqlstate):
         class FakeDatabaseError(Exception):
             def __init__(self):
