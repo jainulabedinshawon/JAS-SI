@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 from unittest import TestCase
 
-from jas_si_agent.usage_meter import PostgresUsageMeter
+from jas_si_agent.usage_meter import PostgresUsageMeter, UsageMeterError
 
 
 class UsageMeterValidationTests(TestCase):
@@ -23,6 +23,16 @@ class UsageMeterValidationTests(TestCase):
             self.meter.record_authenticated(
                 **self.common, operation="customer.supplied.operation",
             )
+
+    def test_allows_agent_task_submission_metering_contract(self):
+        from unittest.mock import patch
+
+        with patch("psycopg.connect", side_effect=RuntimeError("database unavailable")):
+            with self.assertRaises(UsageMeterError):
+                self.meter.record_authenticated(
+                    **{**self.common, "required_scope": "agent:tasks:write"},
+                    operation="agent.task.submit",
+                )
 
     def test_rejects_non_unit_client_controlled_quantity(self):
         with self.assertRaises(ValueError):
