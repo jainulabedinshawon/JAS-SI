@@ -95,6 +95,16 @@ class TestP5FloorCeiling(unittest.TestCase):
                 "INVALID",
             )
 
+    def test_optional_description_is_accepted(self):
+        case = json.loads(json.dumps(self.cases[0]))
+        run_p5.validate_fixture([case])
+
+    def test_non_string_description_is_rejected(self):
+        case = json.loads(json.dumps(self.cases[0]))
+        case["description"] = {"unexpected": "object"}
+        with self.assertRaisesRegex(ValueError, "description must be a string"):
+            run_p5.validate_fixture([case])
+
     def test_unknown_case_field_is_rejected(self):
         case = dict(self.cases[0], injected_ground_truth=True)
         with self.assertRaisesRegex(ValueError, "unknown"):
