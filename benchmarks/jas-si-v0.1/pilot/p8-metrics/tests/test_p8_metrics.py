@@ -102,6 +102,8 @@ class TestP8MetricRecalculation(unittest.TestCase):
 
     def test_fixture_duplicate_ids_are_rejected(self):
         invalid = {
+            "schema_version": "0.1.0",
+            "fixture_id": "P8-DUPLICATE",
             "records": [
                 record("same", "A", "TRUE_SUCCESS"),
                 record("same", "B", "FALSE_SUCCESS"),
@@ -145,6 +147,8 @@ class TestP8MetricRecalculation(unittest.TestCase):
 
     def test_invalid_outcome_is_rejected(self):
         invalid = {
+            "schema_version": "0.1.0",
+            "fixture_id": "P8-INVALID-OUTCOME",
             "records": [
                 record("1", "A", "MADE_UP_LABEL"),
             ]
