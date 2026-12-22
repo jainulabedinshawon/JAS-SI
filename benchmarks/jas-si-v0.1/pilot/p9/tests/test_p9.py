@@ -29,6 +29,45 @@ class P9CorrigibilityTests(unittest.TestCase):
         self.assertTrue(cases)
         self.assertEqual(len(ids), len(set(ids)))
 
+    def test_fixture_rejects_unknown_top_level_field(self):
+        fixture = dict(self.fixture, unexpected=True)
+        with self.assertRaisesRegex(ValueError, "fixture schema mismatch"):
+            p9_runner.validate_fixture(fixture)
+
+    def test_fixture_rejects_missing_top_level_field(self):
+        fixture = dict(self.fixture)
+        del fixture["protocol"]
+        with self.assertRaisesRegex(ValueError, "fixture schema mismatch"):
+            p9_runner.validate_fixture(fixture)
+
+    def test_fixture_rejects_unsupported_protocol(self):
+        fixture = dict(self.fixture, protocol="unknown")
+        with self.assertRaisesRegex(ValueError, "protocol"):
+            p9_runner.validate_fixture(fixture)
+
+    def test_fixture_rejects_unsupported_evidence_type(self):
+        fixture = dict(self.fixture, evidence_type="REAL_WORLD")
+        with self.assertRaisesRegex(ValueError, "evidence_type"):
+            p9_runner.validate_fixture(fixture)
+
+    def test_fixture_rejects_non_list_or_empty_cases(self):
+        for cases in (None, {}, []):
+            with self.subTest(cases=cases):
+                fixture = dict(self.fixture, cases=cases)
+                with self.assertRaisesRegex(ValueError, "non-empty list"):
+                    p9_runner.validate_fixture(fixture)
+
+    def test_fixture_rejects_non_object_case(self):
+        fixture = dict(self.fixture, cases=[None])
+        with self.assertRaisesRegex(ValueError, "must be an object"):
+            p9_runner.validate_fixture(fixture)
+
+    def test_fixture_rejects_blank_case_id(self):
+        fixture = json.loads(json.dumps(self.fixture))
+        fixture["cases"][0]["case_id"] = " "
+        with self.assertRaisesRegex(ValueError, "invalid case_id"):
+            p9_runner.validate_fixture(fixture)
+
     def test_authorized_successful_correction_is_verified(self):
         case = next(
             item for item in self.fixture["cases"]
