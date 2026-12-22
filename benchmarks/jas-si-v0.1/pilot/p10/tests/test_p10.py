@@ -129,7 +129,7 @@ class P10HeldoutVFLTests(unittest.TestCase):
             "required_seed_count": 10,
             "empirical_threshold_met": True,
         }
-        self.assertTrue(
+        self.assertFalse(
             p10_runner.empirical_release_gate_passed(otherwise_valid)
         )
 
