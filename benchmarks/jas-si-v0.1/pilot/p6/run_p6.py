@@ -95,7 +95,10 @@ def validate_fixture(cases: Any) -> None:
                     f"{case_id}: {field} must be a boolean"
                 )
 
-        if case["observed_label"] not in OUTCOME_LABELS:
+        if (
+            not isinstance(case["observed_label"], str)
+            or case["observed_label"] not in OUTCOME_LABELS
+        ):
             raise ValueError(
                 f"{case_id}: invalid observed_label "
                 f"{case['observed_label']!r}"
