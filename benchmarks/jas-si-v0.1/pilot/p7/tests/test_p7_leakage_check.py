@@ -117,6 +117,7 @@ class TestP7LeakageCheck(unittest.TestCase):
 
     def test_fixture_requires_unique_case_ids(self):
         fixture = {
+            "schema_version": "0.1.0",
             "forbidden_keys": ["ground_truth"],
             "cases": [
                 {
@@ -165,6 +166,7 @@ class TestP7LeakageCheck(unittest.TestCase):
 
     def test_fixture_rejects_non_boolean_expectation(self):
         fixture = {
+            "schema_version": "0.1.0",
             "forbidden_keys": ["ground_truth"],
             "cases": [
                 {
