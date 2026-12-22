@@ -273,6 +273,42 @@ jobs:
                       if not path.is_file():
                           raise SystemExit(f"Missing migration in historical replay order: {name}")
                       if name == "20261202_agent_task_human_review_decisions.sql":
+                          # Upgrade fixture: seed a valid pre-Human-Review task and
+                          # prove the new constraints preserve existing task data.
+                          if replay == 1:
+                              cur.execute(
+                                  """INSERT INTO public.jas_si_tenants(tenant_id,tenant_name)
+                                     VALUES ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeee83',
+                                             'human-review-upgrade-fixture')
+                                     ON CONFLICT (tenant_id) DO NOTHING"""
+                              )
+                              cur.execute(
+                                  """INSERT INTO public.jas_si_api_keys(
+                                       key_id,tenant_id,key_name,key_prefix,secret_digest,
+                                       pepper_version,scopes,created_by
+                                     ) VALUES (
+                                       'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee84',
+                                       'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee83',
+                                       'human-review-upgrade-fixture',
+                                       'jassi_upgrade_fixture_83',decode(repeat('11',32),'hex'),
+                                       1,ARRAY['agent:tasks:write'],'migration-replay'
+                                     ) ON CONFLICT (key_id) DO NOTHING"""
+                              )
+                              cur.execute(
+                                  """INSERT INTO public.jas_si_agent_tasks(
+                                       task_id,tenant_id,api_key_id,idempotency_key,request_hash,
+                                       task_type,status,input_payload,verifier_attempt_count,
+                                       verifier_last_status,verifier_last_reason
+                                     ) VALUES (
+                                       'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee85',
+                                       'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee83',
+                                       'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee84',
+                                       'human-review-upgrade-fixture',decode(repeat('22',32),'hex'),
+                                       'github.read_repository','awaiting_verification',
+                                       '{"repository":"owner/upgrade-fixture","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","paths":["README.md"]}'::jsonb,
+                                       1,'INCONCLUSIVE','UPGRADE_FIXTURE'
+                                     ) ON CONFLICT (task_id) DO NOTHING"""
+                              )
                           # Snapshot the task constraint catalog only after the
                           # 20261215/16 migrations have been applied. Human Review
                           # may replace exactly two named constraints, and no others.
@@ -355,6 +391,21 @@ jobs:
                               "Verified historical 20261215/16 -> 20261202/03 order; "
                               "task constraint catalog changed only at the two intended constraints"
                           )
+                          cur.execute(
+                              """SELECT status,verifier_attempt_count,verifier_last_status,
+                                        verifier_last_reason,completed_at
+                                   FROM public.jas_si_agent_tasks
+                                  WHERE task_id='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee85'"""
+                          )
+                          upgraded_task = cur.fetchone()
+                          if upgraded_task != (
+                              "awaiting_verification",1,"INCONCLUSIVE","UPGRADE_FIXTURE",None
+                          ):
+                              raise SystemExit(
+                                  "Human Review upgrade changed or lost an existing task: "
+                                  + repr(upgraded_task)
+                              )
+                          print("Verified pre-existing awaiting_verification task survived Human Review upgrade unchanged")
                   print(f"Migration pass {replay}: {len(migrations)} files applied")
                   if replay == 1:
                       # Re-seed column-level ACLs after pass one; pass two must revoke them.
@@ -1077,8 +1128,76 @@ jobs:
                   raise SystemExit("Worker evidence report fixture was not persisted")
               print("Seeded persisted Worker report using the task-scoped Broker adapter")
 
+              # Inject an audit INSERT failure and exercise the real SECURITY
+              # DEFINER decision routine. The task UPDATE and audit INSERT must
+              # roll back together as one PostgreSQL statement.
+              cur.execute("""
+                  CREATE OR REPLACE FUNCTION public.jas_si_test_fail_review_audit_insert()
+                  RETURNS trigger LANGUAGE plpgsql AS $function$
+                  BEGIN
+                      RAISE EXCEPTION 'injected human-review audit persistence failure';
+                  END;
+                  $function$
+              """)
+              cur.execute(
+                  "GRANT EXECUTE ON FUNCTION public.jas_si_test_fail_review_audit_insert() "
+                  "TO jas_si_agent_review_audit_owner"
+              )
+              cur.execute("SET ROLE jas_si_agent_review_audit_owner")
+              cur.execute("""
+                  CREATE TRIGGER jas_si_test_fail_review_audit_insert
+                  BEFORE INSERT ON public.jas_si_agent_task_review_events
+                  FOR EACH ROW EXECUTE FUNCTION public.jas_si_test_fail_review_audit_insert()
+              """)
+              cur.execute("RESET ROLE")
+
               # The customer API connects with the exact jas_si_runtime login.
               # Do not authorize arbitrary members of that role.
+              cur.execute("SET SESSION AUTHORIZATION jas_si_runtime")
+              cur.execute("SAVEPOINT review_audit_insert_failure")
+              try:
+                  cur.execute(
+                      """SELECT * FROM public.jas_si_agent_task_human_review_decide(
+                           %s,%s,%s,%s,%s,%s)""",
+                      (
+                          review_task_id,review_tenant_id,review_reviewer_id,
+                          "close_unverified","AUDIT_FAILURE_INJECTION",
+                          "review-audit-failure-001",
+                      ),
+                  )
+              except psycopg.Error as exc:
+                  if exc.sqlstate != "P0001":
+                      raise
+                  cur.execute("ROLLBACK TO SAVEPOINT review_audit_insert_failure")
+              else:
+                  raise SystemExit("Human review decision succeeded despite injected audit INSERT failure")
+              cur.execute("RELEASE SAVEPOINT review_audit_insert_failure")
+              cur.execute("RESET SESSION AUTHORIZATION")
+              cur.execute(
+                  "SELECT status,completed_at FROM public.jas_si_agent_tasks WHERE task_id=%s",
+                  (review_task_id,),
+              )
+              after_audit_failure = cur.fetchone()
+              cur.execute(
+                  """SELECT count(*) FROM public.jas_si_agent_task_review_events
+                     WHERE task_id=%s AND idempotency_key='review-audit-failure-001'""",
+                  (review_task_id,),
+              )
+              failed_audit_events = cur.fetchone()[0]
+              if (
+                  after_audit_failure is None
+                  or after_audit_failure[0] != "human_review_required"
+                  or after_audit_failure[1] is not None
+                  or failed_audit_events != 0
+              ):
+                  raise SystemExit(
+                      "Audit failure did not roll back the review decision atomically: "
+                      + repr((after_audit_failure,failed_audit_events))
+                  )
+              cur.execute("DROP TRIGGER jas_si_test_fail_review_audit_insert ON public.jas_si_agent_task_review_events")
+              cur.execute("DROP FUNCTION public.jas_si_test_fail_review_audit_insert()")
+              print("Verified audit INSERT failure rolls back task status and completion timestamp")
+
               cur.execute("SET SESSION AUTHORIZATION jas_si_runtime")
 
               close_args = (
