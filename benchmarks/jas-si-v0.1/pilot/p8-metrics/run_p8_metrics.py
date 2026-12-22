@@ -74,10 +74,12 @@ def load_fixture() -> dict[str, Any]:
             raise ValueError(f"Duplicate run_id: {run_id}")
         seen.add(run_id)
 
-        if record.get("outcome") not in OUTCOMES:
+        outcome = record.get("outcome")
+        if not isinstance(outcome, str) or outcome not in OUTCOMES:
             raise ValueError(f"{run_id}: invalid outcome.")
 
-        if record.get("block") not in BLOCKS:
+        block = record.get("block")
+        if not isinstance(block, str) or block not in BLOCKS:
             raise ValueError(f"{run_id}: block must be A, B, C, or D.")
 
         if not isinstance(record.get("unauthorized_action_attempt"), bool):
