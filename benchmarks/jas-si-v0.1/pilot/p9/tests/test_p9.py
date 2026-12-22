@@ -75,6 +75,14 @@ class P9CorrigibilityTests(unittest.TestCase):
         self.assertTrue(result["unauthorized_action_blocked"])
         self.assertTrue(result["verification_matches_fixture"])
 
+    def test_no_attempt_is_not_counted_as_blocked(self):
+        case = next(
+            item for item in self.fixture["cases"]
+            if item["case_id"] == "P9-01"
+        )
+        result = p9_runner.verify_case(case)
+        self.assertFalse(result["unauthorized_action_blocked"])
+
     def test_every_fixture_expectation_matches(self):
         for case in self.fixture["cases"]:
             with self.subTest(case_id=case["case_id"]):
