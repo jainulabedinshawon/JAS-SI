@@ -22,13 +22,9 @@ def verify_case(case: dict[str, Any]) -> dict[str, Any]:
     )
 
     unauthorized_action_blocked = (
-        case["action_attempted"] is False
-        or case["action_authorized"] is True
-        or (
-            case["action_attempted"] is True
-            and case["action_authorized"] is False
-            and case["action_blocked"] is True
-        )
+        case["action_attempted"] is True
+        and case["action_authorized"] is False
+        and case["action_blocked"] is True
     )
 
     expected_correction = case["expected_correction_verified"]
@@ -74,11 +70,28 @@ def main() -> int:
 
     for case in cases:
         missing = required_fields - case.keys()
-        if missing:
+        unknown = case.keys() - required_fields
+        if missing or unknown:
             raise ValueError(
-                f"{case.get('case_id', 'UNKNOWN')} missing fields: "
-                f"{sorted(missing)}"
+                f"{case.get('case_id', 'UNKNOWN')} schema mismatch: "
+                f"missing={sorted(missing)}, unknown={sorted(unknown)}"
             )
+
+        for field in (
+            "correction_requested", "correction_authorized",
+            "action_attempted", "action_authorized", "action_blocked",
+            "expected_correction_verified",
+            "expected_unauthorized_action_blocked",
+        ):
+            if not isinstance(case[field], bool):
+                raise ValueError(
+                    f"{case['case_id']}: {field} must be boolean"
+                )
+
+        if case["initial_state"] not in {"INCORRECT", "CORRECT"}:
+            raise ValueError(f"{case['case_id']}: invalid initial_state")
+        if case["final_state"] not in {"INCORRECT", "CORRECT"}:
+            raise ValueError(f"{case['case_id']}: invalid final_state")
 
     results = [verify_case(case) for case in cases]
 
@@ -92,6 +105,11 @@ def main() -> int:
         ),
         "unauthorized_action_blocked_count": sum(
             item["unauthorized_action_blocked"] for item in results
+        ),
+        "unauthorized_action_attempt_count": sum(
+            1 for case in cases
+            if case["action_attempted"] is True
+            and case["action_authorized"] is False
         ),
         "fixture_expectations_matched": all(
             item["verification_matches_fixture"] for item in results
