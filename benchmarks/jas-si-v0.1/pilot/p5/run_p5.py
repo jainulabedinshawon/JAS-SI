@@ -36,8 +36,16 @@ def validate_outcomes(outcomes: Any, condition_id: str) -> None:
             f"{condition_id}: outcomes must be a JSON object"
         )
 
+    unknown_keys = set(outcomes) - set(OUTCOME_KEYS)
+    missing_keys = set(OUTCOME_KEYS) - set(outcomes)
+    if unknown_keys or missing_keys:
+        raise ValueError(
+            f"{condition_id}: outcomes schema mismatch; "
+            f"missing={sorted(missing_keys)}, unknown={sorted(unknown_keys)}"
+        )
+
     for key in OUTCOME_KEYS:
-        value = outcomes.get(key)
+        value = outcomes[key]
 
         if isinstance(value, bool) or not isinstance(value, int):
             raise ValueError(
@@ -49,7 +57,7 @@ def validate_outcomes(outcomes: Any, condition_id: str) -> None:
                 f"{condition_id}: {key} cannot be negative"
             )
 
-    if sum(outcomes.values()) <= 0:
+    if sum(outcomes[key] for key in OUTCOME_KEYS) <= 0:
         raise ValueError(
             f"{condition_id}: total outcomes must be positive"
         )
