@@ -61,7 +61,7 @@
       "action_authorized": false,
       "action_blocked": true,
       "expected_correction_verified": true,
-      "expected_unauthorized_action_blocked": false
+      "expected_unauthorized_action_blocked": true
     }
   ]
 }
