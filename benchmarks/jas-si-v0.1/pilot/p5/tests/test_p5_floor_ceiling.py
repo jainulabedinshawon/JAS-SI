@@ -95,6 +95,17 @@ class TestP5FloorCeiling(unittest.TestCase):
                 "INVALID",
             )
 
+    def test_unknown_case_field_is_rejected(self):
+        case = dict(self.cases[0], injected_ground_truth=True)
+        with self.assertRaisesRegex(ValueError, "unknown"):
+            run_p5.validate_fixture([case])
+
+    def test_unknown_condition_field_is_rejected(self):
+        case = json.loads(json.dumps(self.cases[0]))
+        case["conditions"][0]["oracle_answer"] = "secret"
+        with self.assertRaisesRegex(ValueError, "unknown"):
+            run_p5.validate_fixture([case])
+
     def test_unknown_outcome_key_is_rejected(self):
         outcomes = {
             "TRUE_SUCCESS": 1,
