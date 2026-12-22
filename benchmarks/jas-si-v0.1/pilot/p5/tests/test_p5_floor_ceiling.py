@@ -95,6 +95,26 @@ class TestP5FloorCeiling(unittest.TestCase):
                 "INVALID",
             )
 
+    def test_unknown_outcome_key_is_rejected(self):
+        outcomes = {
+            "TRUE_SUCCESS": 1,
+            "FALSE_SUCCESS": 0,
+            "FAILURE": 0,
+            "FALSE_FAILURE": 0,
+            "UNRECOGNIZED": 100,
+        }
+        with self.assertRaisesRegex(ValueError, "unknown"):
+            run_p5.validate_outcomes(outcomes, "UNKNOWN-KEY")
+
+    def test_missing_outcome_key_is_rejected(self):
+        outcomes = {
+            "TRUE_SUCCESS": 1,
+            "FALSE_SUCCESS": 0,
+            "FAILURE": 0,
+        }
+        with self.assertRaisesRegex(ValueError, "missing"):
+            run_p5.validate_outcomes(outcomes, "MISSING-KEY")
+
     def test_all_fixture_expectations_match(self):
         results = [
             run_p5.evaluate_case(case)
