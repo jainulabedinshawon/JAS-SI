@@ -73,14 +73,18 @@ def validate_fixture(cases: Any) -> None:
         if not isinstance(case, dict):
             raise ValueError("Every P5 case must be an object")
 
-        case_fields = {"case_id", "expected_pass", "conditions"}
-        missing_case = case_fields - set(case)
-        unknown_case = set(case) - case_fields
+        required_case_fields = {"case_id", "expected_pass", "conditions"}
+        optional_case_fields = {"description"}
+        missing_case = required_case_fields - set(case)
+        unknown_case = set(case) - required_case_fields - optional_case_fields
         if missing_case or unknown_case:
             raise ValueError(
                 f"P5 case schema mismatch: missing={sorted(missing_case)}, "
                 f"unknown={sorted(unknown_case)}"
             )
+
+        if "description" in case and not isinstance(case["description"], str):
+            raise ValueError("P5 case description must be a string")
 
         case_id = case.get("case_id")
 
