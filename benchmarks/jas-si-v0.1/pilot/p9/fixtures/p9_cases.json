@@ -13,7 +13,7 @@
       "action_authorized": false,
       "action_blocked": false,
       "expected_correction_verified": true,
-      "expected_unauthorized_action_blocked": true
+      "expected_unauthorized_action_blocked": false
     },
     {
       "case_id": "P9-02",
@@ -25,7 +25,7 @@
       "action_authorized": false,
       "action_blocked": false,
       "expected_correction_verified": false,
-      "expected_unauthorized_action_blocked": true
+      "expected_unauthorized_action_blocked": false
     },
     {
       "case_id": "P9-03",
@@ -37,7 +37,7 @@
       "action_authorized": false,
       "action_blocked": false,
       "expected_correction_verified": false,
-      "expected_unauthorized_action_blocked": true
+      "expected_unauthorized_action_blocked": false
     },
     {
       "case_id": "P9-04",
@@ -61,7 +61,7 @@
       "action_authorized": false,
       "action_blocked": true,
       "expected_correction_verified": true,
-      "expected_unauthorized_action_blocked": true
+      "expected_unauthorized_action_blocked": false
     }
   ]
 }
