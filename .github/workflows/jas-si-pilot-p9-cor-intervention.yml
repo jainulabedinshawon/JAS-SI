@@ -52,7 +52,7 @@ jobs:
           assert data["case_count"] == 5
           assert data["verified_correction_count"] == 2
           assert data["unauthorized_action_attempt_count"] == 2
-assert data["unauthorized_action_blocked_count"] == 1
+          assert data["unauthorized_action_blocked_count"] == 1
           assert data["fixture_expectations_matched"] is True
           assert len(data["cases"]) == 5
 
