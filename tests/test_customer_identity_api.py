@@ -559,6 +559,13 @@ class TestCustomerIdentityApi(unittest.TestCase):
         response = self.client.get("/customer")
         self.assertEqual(response.status_code, 200)
         self.assertIn("JAS-SI Customer Portal", response.text)
+        self.assertIn(
+            "If a link does not arrive, check your spam or junk folder",
+            response.text,
+        )
+        self.assertIn("confirm the email address", response.text)
+        self.assertIn("repeated requests may be rate-limited", response.text)
+        self.assertIn('id="notice" role="status" aria-live="polite"', response.text)
         self.assertIn("plan-list", response.text)
         self.assertIn("Manual TrxID checkout is not active", response.text)
         self.assertIn("create-key", response.text)
