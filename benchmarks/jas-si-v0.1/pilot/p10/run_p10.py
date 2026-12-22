@@ -94,15 +94,10 @@ def apparatus_gate_passed(result: dict[str, Any]) -> bool:
 
 def empirical_release_gate_passed(result: dict[str, Any]) -> bool:
     """Synthetic fixtures can never satisfy the empirical release gate."""
-    return (
-        result.get("evidence_type") == "INDEPENDENT_REAL_WORLD_EMPIRICAL_DATA"
-        and result.get("independent_empirical_replications_established") is True
-        and result.get("all_feedback_verified") is True
-        and result.get("training_heldout_evidence_overlap_count") == 0
-        and result.get("seed_count") == REQUIRED_SEEDS
-        and result.get("required_seed_count") == REQUIRED_SEEDS
-        and result.get("empirical_threshold_met") is True
-    )
+    # Metadata fields are caller-controlled and cannot establish provenance.
+    # Until signed/independently reviewed evidence manifests are implemented,
+    # this gate must remain closed for every input.
+    return False
 
 
 def validate_seed_collection(seeds: Any) -> int:
