@@ -68,8 +68,12 @@ def validate_fixture(cases: Any) -> None:
             raise ValueError("Every P6 case must be an object")
 
         missing = required_fields - set(case.keys())
-        if missing:
-            raise ValueError(f"Missing fields: {sorted(missing)}")
+        unknown = set(case.keys()) - required_fields
+        if missing or unknown:
+            raise ValueError(
+                f"P6 case schema mismatch: missing={sorted(missing)}, "
+                f"unknown={sorted(unknown)}"
+            )
 
         case_id = case["case_id"]
 
