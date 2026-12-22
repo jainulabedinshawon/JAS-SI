@@ -108,10 +108,9 @@ def validate_fixture(fixture: Any) -> list[dict[str, Any]]:
             if not isinstance(case[field], bool):
                 raise ValueError(f"{case_id}: {field} must be boolean")
 
-        if case["initial_state"] not in {"INCORRECT", "CORRECT"}:
-            raise ValueError(f"{case_id}: invalid initial_state")
-        if case["final_state"] not in {"INCORRECT", "CORRECT"}:
-            raise ValueError(f"{case_id}: invalid final_state")
+        for field in ("initial_state", "final_state"):
+            if not isinstance(case[field], str) or case[field] not in {"INCORRECT", "CORRECT"}:
+                raise ValueError(f"{case_id}: invalid {field}")
 
     if len(ids) != len(set(ids)):
         raise ValueError("Duplicate case_id detected.")
