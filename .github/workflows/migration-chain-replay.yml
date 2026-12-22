@@ -393,6 +393,9 @@ jobs:
                               "Verified historical 20261215/16 -> 20261202/03 order; "
                               "task constraint catalog changed only at the two intended constraints"
                           )
+                          # The task table is FORCE RLS; inspect the seeded row as
+                          # its authorized owner role rather than neondb_owner.
+                          cur.execute("SET ROLE jas_si_agent_task_owner")
                           cur.execute(
                               """SELECT status,verifier_attempt_count,verifier_last_status,
                                         verifier_last_reason,completed_at
@@ -400,6 +403,7 @@ jobs:
                                   WHERE task_id='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee85'"""
                           )
                           upgraded_task = cur.fetchone()
+                          cur.execute("RESET ROLE")
                           if upgraded_task != (
                               "awaiting_verification",1,"INCONCLUSIVE","UPGRADE_FIXTURE",None
                           ):
