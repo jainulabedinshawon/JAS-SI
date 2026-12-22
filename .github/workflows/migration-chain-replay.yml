@@ -294,6 +294,7 @@ jobs:
                                        1,ARRAY['agent:tasks:write'],'migration-replay'
                                      ) ON CONFLICT (key_id) DO NOTHING"""
                               )
+                              cur.execute("SET ROLE jas_si_agent_task_owner")
                               cur.execute(
                                   """INSERT INTO public.jas_si_agent_tasks(
                                        task_id,tenant_id,api_key_id,idempotency_key,request_hash,
@@ -309,6 +310,7 @@ jobs:
                                        1,'INCONCLUSIVE','UPGRADE_FIXTURE'
                                      ) ON CONFLICT (task_id) DO NOTHING"""
                               )
+                              cur.execute("RESET ROLE")
                           # Snapshot the task constraint catalog only after the
                           # 20261215/16 migrations have been applied. Human Review
                           # may replace exactly two named constraints, and no others.
