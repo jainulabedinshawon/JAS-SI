@@ -135,6 +135,34 @@ class TestP7LeakageCheck(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Duplicate case_id"):
             validate_fixture(fixture)
 
+    def test_fixture_rejects_unknown_top_level_field(self):
+        fixture = {
+            "schema_version": "0.1.0",
+            "forbidden_keys": ["ground_truth"],
+            "cases": [{
+                "case_id": "clean",
+                "agent_payload": {},
+                "expected_leakage_detected": False,
+            }],
+            "unreviewed_metadata": True,
+        }
+        with self.assertRaisesRegex(ValueError, "unknown"):
+            validate_fixture(fixture)
+
+    def test_fixture_rejects_unknown_case_field(self):
+        fixture = {
+            "schema_version": "0.1.0",
+            "forbidden_keys": ["ground_truth"],
+            "cases": [{
+                "case_id": "clean",
+                "agent_payload": {},
+                "expected_leakage_detected": False,
+                "oracle_answer": "leak",
+            }],
+        }
+        with self.assertRaisesRegex(ValueError, "unknown"):
+            validate_fixture(fixture)
+
     def test_fixture_rejects_non_boolean_expectation(self):
         fixture = {
             "forbidden_keys": ["ground_truth"],
