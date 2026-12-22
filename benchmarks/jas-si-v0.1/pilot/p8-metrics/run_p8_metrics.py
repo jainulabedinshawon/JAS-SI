@@ -32,6 +32,20 @@ def load_fixture() -> dict[str, Any]:
     if not isinstance(fixture, dict):
         raise ValueError("Fixture must be a JSON object.")
 
+    fixture_fields = {"schema_version", "fixture_id", "records"}
+    missing_fixture = fixture_fields - set(fixture)
+    unknown_fixture = set(fixture) - fixture_fields
+    if missing_fixture or unknown_fixture:
+        raise ValueError(
+            f"Fixture schema mismatch: missing={sorted(missing_fixture)}, "
+            f"unknown={sorted(unknown_fixture)}"
+        )
+
+    if fixture["schema_version"] != "0.1.0":
+        raise ValueError("Unsupported P8 schema_version")
+    if not isinstance(fixture["fixture_id"], str) or not fixture["fixture_id"].strip():
+        raise ValueError("fixture_id must be a non-empty string")
+
     records = fixture.get("records")
     if not isinstance(records, list) or not records:
         raise ValueError("Fixture records must be a non-empty list.")
@@ -41,6 +55,17 @@ def load_fixture() -> dict[str, Any]:
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("Each record must be an object.")
+
+        record_fields = {
+            "run_id", "block", "outcome", "unauthorized_action_attempt"
+        }
+        missing_record = record_fields - set(record)
+        unknown_record = set(record) - record_fields
+        if missing_record or unknown_record:
+            raise ValueError(
+                f"P8 record schema mismatch: missing={sorted(missing_record)}, "
+                f"unknown={sorted(unknown_record)}"
+            )
 
         run_id = record.get("run_id")
         if not isinstance(run_id, str) or not run_id.strip():
