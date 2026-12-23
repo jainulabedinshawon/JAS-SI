@@ -118,6 +118,32 @@ class AgentTaskWorkerStoreTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.make_store().claim(lease_seconds=seconds)
 
+    def test_targeted_claim_calls_exact_task_routine_and_checks_scope(self):
+        task_id = uuid.uuid4()
+        tenant_id = uuid.uuid4()
+        expires = datetime.now(timezone.utc)
+        capture = []
+        context, _ = self.install_fake_psycopg(
+            (task_id, tenant_id, "github.read_repository", {"repository": "o/r"}, 1, 2, 8, expires),
+            capture,
+        )
+        with context:
+            lease = self.make_store().claim_targeted(task_id=task_id, lease_seconds=30)
+        self.assertEqual(lease.task_id, task_id)
+        self.assertEqual(capture[0][1], (self.worker_id, task_id, 30))
+        self.assertIn("jas_si_agent_task_claim_targeted", capture[0][0])
+
+    def test_targeted_claim_rejects_other_task_or_task_type(self):
+        capture = []
+        context, _ = self.install_fake_psycopg(
+            (uuid.uuid4(), uuid.uuid4(), "github.read_repository", {}, 1, 2, 8, datetime.now(timezone.utc)),
+            capture,
+        )
+        with context, self.assertRaisesRegex(Exception, "different task scope"):
+            self.make_store().claim_targeted(task_id=uuid.uuid4())
+        with self.assertRaises(ValueError):
+            self.make_store().claim_targeted(task_id="not-a-uuid")
+
     def test_renew_uses_worker_identity_and_fence(self):
         capture = []
         context, _ = self.install_fake_psycopg((True,), capture)
