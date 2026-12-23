@@ -172,6 +172,22 @@ class TestConfigIdentityAttestation(unittest.TestCase):
         self.assertEqual(result["branch_identity_status"], "FAILED")
         self.assertIsNone(result["issuance_branch_id"])
 
+    def test_control_plane_call_flag_is_false_when_inputs_prevent_request(self):
+        def forbidden_get(*args, **kwargs):
+            self.fail("provider must not be called for an invalid DSN")
+
+        result = build_staging_config_identity_attestation(
+            runtime_database_url="postgresql://u:p@db.example.com/db",
+            issuance_database_url=None,
+            api_key_pepper=b"p" * 40,
+            expected_branch_id="br-wandering-bonus-b32u1xg2",
+            neon_project_id="odd-violet-93299575",
+            neon_api_key="configured-token",
+            get=forbidden_get,
+        )
+        self.assertEqual(result["status"], "NOT_VERIFIED")
+        self.assertFalse(result["neon_control_plane_api_called"])
+
     def test_provider_error_is_not_disclosed(self):
         def fail_get(*args, **kwargs):
             raise RuntimeError("https://secret-user:secret-pass@host")
