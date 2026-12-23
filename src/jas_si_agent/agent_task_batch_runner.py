@@ -232,8 +232,13 @@ def run_batch() -> dict[str, object]:
     verifier_outcome = _run_stage(
         "verifier_run_once", lambda: verifier.run_once(task_id=task_id),
     )
-    if verifier_outcome.scanned > 1 or verifier_outcome.finalized > 1:
-        raise _BatchStageError("verifier_target_task_scope_invalid")
+    if (
+        verifier_outcome.scanned != 1
+        or verifier_outcome.finalized != 1
+        or verifier_outcome.inconclusive != 0
+        or verifier_outcome.lost_finalization_race != 0
+    ):
+        raise _BatchStageError("verifier_target_task_not_independently_finalized")
 
     # Evidence recollection is a separate verifier-only pass. It re-reads the
     # immutable task scope and never invokes the Worker or replays an action.
