@@ -1960,7 +1960,10 @@ def staging_config_identity_attestation(
     """Secret-free Staging-only database/pepper identity diagnostic."""
     # Fail closed and make the route indistinguishable from an absent route
     # outside Preview or when its separate diagnostic token is not configured.
-    if settings.environment != "preview":
+    if (
+        settings.environment != "preview"
+        or os.getenv("VERCEL_ENV", "").strip().lower() != "preview"
+    ):
         raise HTTPException(status_code=404, detail="Not found")
 
     expected_token = os.getenv("JAS_SI_STAGING_ATTESTATION_TOKEN")
