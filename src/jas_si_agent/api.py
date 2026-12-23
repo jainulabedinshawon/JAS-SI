@@ -1986,16 +1986,9 @@ def staging_config_identity_attestation(
     ):
         raise HTTPException(status_code=404, detail="Not found")
 
-    expected_token = os.getenv("JAS_SI_STAGING_ATTESTATION_TOKEN")
-    if not expected_token or not x_attestation_token or not hmac.compare_digest(
-        expected_token, x_attestation_token
-    ):
-        raise HTTPException(status_code=404, detail="Not found")
-
-    # This diagnostic must not initialize or query the runtime PostgreSQL
-    # rate limiter before its database identity is independently attested.
-    # Apply the existing bounded-window policy only after the separate token
-    # is validated. This is per-process protection, not a cross-instance quota.
+    # Rate-limit every attempt, including missing/invalid tokens, before
+    # authentication comparison. This limiter is DB-free and process-local;
+    # it is not a cross-instance quota.
     try:
         client_ip = _api_client_ip(request)
     except HTTPException:
@@ -2007,6 +2000,15 @@ def staging_config_identity_attestation(
             detail="Staging identity attestation rate limit exceeded",
             headers={"Retry-After": str(retry_after)},
         )
+
+    expected_token = os.getenv("JAS_SI_STAGING_ATTESTATION_TOKEN")
+    if (
+        not isinstance(expected_token, str)
+        or len(expected_token.encode("utf-8")) < 32
+        or not x_attestation_token
+        or not hmac.compare_digest(expected_token, x_attestation_token)
+    ):
+        raise HTTPException(status_code=404, detail="Not found")
 
     expected_branch_id = os.getenv("JAS_SI_EXPECTED_NEON_BRANCH_ID")
     result = build_staging_config_identity_attestation(
