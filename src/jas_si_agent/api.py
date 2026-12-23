@@ -1986,14 +1986,13 @@ def staging_config_identity_attestation(
     ):
         raise HTTPException(status_code=404, detail="Not found")
 
-    # Rate-limit every attempt, including missing/invalid tokens, before
-    # authentication comparison. This limiter is DB-free and process-local;
-    # it is not a cross-instance quota.
-    try:
-        client_ip = _api_client_ip(request)
-    except HTTPException:
-        raise
-    allowed, _, retry_after = _rate_limit_decision(client_ip)
+    # Use one fixed bucket for this low-volume diagnostic route. A
+    # client-IP-keyed in-memory map would let high-cardinality source traffic
+    # grow the process dictionary without bound. This DB-free budget is
+    # process-local and shared by all callers on this instance, not distributed.
+    allowed, _, retry_after = _rate_limit_decision(
+        "staging-config-identity-attestation"
+    )
     if not allowed:
         raise HTTPException(
             status_code=429,
