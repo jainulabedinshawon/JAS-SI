@@ -80,6 +80,33 @@ class AgentTaskVerifierTests(unittest.TestCase):
         self.assertEqual(result.inconclusive, 0)
         self.assertEqual(result.lost_finalization_race, 0)
 
+    def test_targeted_verification_uses_only_requested_task_claim(self):
+        store = Mock()
+        store.claim_targeted.return_value = [make_item()]
+        store.finalize_success.return_value = True
+        with patch(
+            "jas_si_agent.agent_task_verifier.verify_github_repository_task",
+            return_value=make_decision(),
+        ):
+            result = self.make_verifier(store).run_once(task_id=TASK_ID)
+        store.claim_targeted.assert_called_once_with(task_id=TASK_ID, lease_seconds=120)
+        store.claim_awaiting_verification.assert_not_called()
+        self.assertEqual(result.scanned, 1)
+        self.assertEqual(result.finalized, 1)
+
+    def test_targeted_verification_rejects_wrong_task_without_queue_fallback(self):
+        store = Mock()
+        wrong_task, report = make_item()
+        wrong_task = PersistedTask(
+            task_id=uuid.uuid4(), tenant_id=wrong_task.tenant_id,
+            task_type=wrong_task.task_type, input_payload=wrong_task.input_payload,
+            verifier_claim_token=wrong_task.verifier_claim_token,
+        )
+        store.claim_targeted.return_value = [(wrong_task, report)]
+        with self.assertRaisesRegex(RuntimeError, "different task"):
+            self.make_verifier(store).run_once(task_id=TASK_ID)
+        store.claim_awaiting_verification.assert_not_called()
+
     def test_inconclusive_result_remains_pending(self):
         store = Mock()
         store.claim_awaiting_verification.return_value = [make_item()]
