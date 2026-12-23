@@ -42,7 +42,7 @@ class TestStagingConfigIdentityAttestationRoute(unittest.TestCase):
                 "VERCEL_ENV": "preview",
                 "JAS_SI_STAGING_GIT_BRANCH": "feat/staging-config-identity-attestation-v1",
                 "VERCEL_GIT_COMMIT_REF": "feat/staging-config-identity-attestation-v1",
-                "JAS_SI_STAGING_ATTESTATION_TOKEN": "test-attestation-token",
+                "JAS_SI_STAGING_ATTESTATION_TOKEN": "test-attestation-token-0123456789abcdef",
                 "JAS_SI_EXPECTED_NEON_BRANCH_ID": "br-wandering-bonus-b32u1xg2",
                 "JAS_SI_NEON_PROJECT_ID": "odd-violet-93299575",
                 "JAS_SI_NEON_API_KEY": "test-neon-token",
@@ -57,7 +57,7 @@ class TestStagingConfigIdentityAttestationRoute(unittest.TestCase):
         ):
             response = self.client.get(
                 "/internal/staging/config-identity-attestation",
-                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token"},
+                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token-0123456789abcdef"},
             )
         self.assertEqual(response.status_code, 404)
 
@@ -65,7 +65,7 @@ class TestStagingConfigIdentityAttestationRoute(unittest.TestCase):
         with patch.dict(os.environ, {"VERCEL_ENV": "production"}):
             response = self.client.get(
                 "/internal/staging/config-identity-attestation",
-                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token"},
+                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token-0123456789abcdef"},
             )
         self.assertEqual(response.status_code, 404)
 
@@ -73,7 +73,7 @@ class TestStagingConfigIdentityAttestationRoute(unittest.TestCase):
         with patch.dict(os.environ, {"JAS_SI_STAGING_GIT_BRANCH": ""}):
             response = self.client.get(
                 "/internal/staging/config-identity-attestation",
-                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token"},
+                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token-0123456789abcdef"},
             )
         self.assertEqual(response.status_code, 404)
 
@@ -81,7 +81,7 @@ class TestStagingConfigIdentityAttestationRoute(unittest.TestCase):
         with patch.dict(os.environ, {"VERCEL_GIT_COMMIT_REF": ""}):
             response = self.client.get(
                 "/internal/staging/config-identity-attestation",
-                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token"},
+                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token-0123456789abcdef"},
             )
         self.assertEqual(response.status_code, 404)
 
@@ -89,7 +89,7 @@ class TestStagingConfigIdentityAttestationRoute(unittest.TestCase):
         with patch.dict(os.environ, {"VERCEL_GIT_COMMIT_REF": "another-preview-branch"}):
             response = self.client.get(
                 "/internal/staging/config-identity-attestation",
-                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token"},
+                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token-0123456789abcdef"},
             )
         self.assertEqual(response.status_code, 404)
 
@@ -115,7 +115,7 @@ class TestStagingConfigIdentityAttestationRoute(unittest.TestCase):
         ) as build:
             response = self.client.get(
                 "/internal/staging/config-identity-attestation",
-                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token"},
+                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token-0123456789abcdef"},
             )
 
         self.assertEqual(response.status_code, 200)
@@ -128,7 +128,7 @@ class TestStagingConfigIdentityAttestationRoute(unittest.TestCase):
             neon_project_id="odd-violet-93299575",
             neon_api_key="test-neon-token",
         )
-        self.assertNotIn("test-attestation-token", response.text)
+        self.assertNotIn("test-attestation-token-0123456789abcdef", response.text)
         self.assertNotIn("test-neon-token", response.text)
 
 
@@ -141,7 +141,7 @@ class TestStagingConfigIdentityAttestationRoute(unittest.TestCase):
         ):
             response = self.client.get(
                 "/internal/staging/config-identity-attestation",
-                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token"},
+                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token-0123456789abcdef"},
             )
 
         self.assertEqual(response.status_code, 429)
@@ -150,15 +150,47 @@ class TestStagingConfigIdentityAttestationRoute(unittest.TestCase):
         get_shared_limiter.assert_not_called()
         build.assert_not_called()
 
-    def test_invalid_token_is_rejected_before_local_rate_limit(self):
-        with patch.object(api, "_rate_limit_decision") as decision:
+    def test_invalid_token_is_rejected_after_consuming_local_rate_limit(self):
+        with patch.object(
+            api, "_rate_limit_decision", return_value=(True, 9, 0)
+        ) as decision:
             response = self.client.get(
                 "/internal/staging/config-identity-attestation",
                 headers={"X-JAS-SI-Staging-Attestation": "wrong-token"},
             )
 
         self.assertEqual(response.status_code, 404)
-        decision.assert_not_called()
+        decision.assert_called_once_with("192.0.2.10")
+
+    def test_rate_limit_blocks_invalid_token_before_authentication_comparison(self):
+        with (
+            patch.object(api, "_rate_limit_decision", return_value=(False, 0, 23)) as decision,
+            patch.object(api, "build_staging_config_identity_attestation") as build,
+        ):
+            response = self.client.get(
+                "/internal/staging/config-identity-attestation",
+                headers={"X-JAS-SI-Staging-Attestation": "wrong-token"},
+            )
+
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.headers.get("Retry-After"), "23")
+        decision.assert_called_once_with("192.0.2.10")
+        build.assert_not_called()
+
+    def test_short_configured_attestation_token_fails_closed(self):
+        with (
+            patch.dict(os.environ, {"JAS_SI_STAGING_ATTESTATION_TOKEN": "short-token"}),
+            patch.object(api, "_rate_limit_decision", return_value=(True, 9, 0)) as decision,
+            patch.object(api, "build_staging_config_identity_attestation") as build,
+        ):
+            response = self.client.get(
+                "/internal/staging/config-identity-attestation",
+                headers={"X-JAS-SI-Staging-Attestation": "short-token"},
+            )
+
+        self.assertEqual(response.status_code, 404)
+        decision.assert_called_once_with("192.0.2.10")
+        build.assert_not_called()
 
     def test_attestation_route_never_initializes_shared_database_limiter(self):
         expected = {
@@ -175,7 +207,7 @@ class TestStagingConfigIdentityAttestationRoute(unittest.TestCase):
         ):
             response = self.client.get(
                 "/internal/staging/config-identity-attestation",
-                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token"},
+                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token-0123456789abcdef"},
             )
 
         self.assertEqual(response.status_code, 200)
@@ -194,7 +226,7 @@ class TestStagingConfigIdentityAttestationRoute(unittest.TestCase):
         ):
             success = self.client.get(
                 "/internal/staging/config-identity-attestation",
-                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token"},
+                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token-0123456789abcdef"},
             )
         self.assertEqual(success.status_code, 200)
         self.assertEqual(success.headers.get("Cache-Control"), "no-store")
