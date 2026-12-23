@@ -121,7 +121,7 @@ def verify_neon_staging_dsn(dsn: str, *, stage_prefix: str = "staging_connection
 
 
 def run_batch() -> dict[str, object]:
-    """Run bounded Worker then Verifier passes after both DB identities pass."""
+    """Run one exact Staging task through Worker, Verifier and evidence stages."""
     if os.environ.get("JAS_SI_GITHUB_CAPABILITY_BROKER_ENABLED", "false").strip().lower() != "false":
         raise _BatchStageError("broker_guard")
 
@@ -135,6 +135,12 @@ def run_batch() -> dict[str, object]:
     )
     if any(os.environ.get(name, "").strip() for name in forbidden_secrets):
         raise _BatchStageError("forbidden_credentials_guard")
+
+    task_id_raw = os.environ.get("JAS_SI_STAGING_TASK_ID", "").strip()
+    try:
+        task_id = UUID(task_id_raw)
+    except (ValueError, TypeError):
+        raise _BatchStageError("target_task_id_missing_or_invalid") from None
 
     worker_dsn = os.environ.get("JAS_SI_AGENT_WORKER_DSN", "").strip()
     verifier_dsn = os.environ.get("JAS_SI_AGENT_VERIFIER_DSN", "").strip()
@@ -171,6 +177,7 @@ def run_batch() -> dict[str, object]:
             expected_login="jas_si_agent_worker_login",
             required_functions=(
                 "public.jas_si_agent_task_claim(uuid,integer)",
+                "public.jas_si_agent_task_claim_targeted(uuid,uuid,integer)",
                 "public.jas_si_agent_task_renew(uuid,uuid,bigint,integer)",
                 "public.jas_si_agent_task_ack_cancel(uuid,uuid,bigint)",
                 "public.jas_si_agent_task_report(uuid,uuid,bigint,jsonb)",
@@ -186,10 +193,12 @@ def run_batch() -> dict[str, object]:
             expected_login="jas_si_agent_verifier_login",
             required_functions=(
                 "public.jas_si_agent_task_verification_claim(integer,integer)",
+                "public.jas_si_agent_task_verification_claim_targeted(uuid,integer)",
                 "public.jas_si_agent_task_verification_record_inconclusive(uuid,uuid,uuid,text)",
                 "public.jas_si_agent_task_verification_release(uuid,uuid,uuid)",
                 "public.jas_si_agent_task_finalize_success(uuid,uuid,uuid,uuid,text,bytea,jsonb,timestamptz)",
                 "public.jas_si_agent_evidence_request_claim(integer,integer)",
+                "public.jas_si_agent_evidence_request_claim_targeted(uuid,integer)",
                 "public.jas_si_agent_evidence_request_record_inconclusive(uuid,uuid,uuid,uuid,text)",
                 "public.jas_si_agent_evidence_request_finalize_success(uuid,uuid,uuid,uuid,uuid,text,bytea,jsonb,timestamptz)",
             ),
@@ -205,7 +214,11 @@ def run_batch() -> dict[str, object]:
             credential_provider=provider,
         ),
     )
-    worker_outcome = _run_stage("worker_run_once", worker.run_once)
+    worker_outcome = _run_stage(
+        "worker_run_once", lambda: worker.run_once(task_id=task_id),
+    )
+    if worker_outcome.task_id != str(task_id) or worker_outcome.state != "awaiting_verification":
+        raise _BatchStageError("worker_target_task_not_awaiting_verification")
 
     verifier = _run_stage(
         "verifier_build",
@@ -216,7 +229,11 @@ def run_batch() -> dict[str, object]:
             batch_size=1,
         ),
     )
-    verifier_outcome = _run_stage("verifier_run_once", verifier.run_once)
+    verifier_outcome = _run_stage(
+        "verifier_run_once", lambda: verifier.run_once(task_id=task_id),
+    )
+    if verifier_outcome.scanned > 1 or verifier_outcome.finalized > 1:
+        raise _BatchStageError("verifier_target_task_scope_invalid")
 
     # Evidence recollection is a separate verifier-only pass. It re-reads the
     # immutable task scope and never invokes the Worker or replays an action.
@@ -230,13 +247,17 @@ def run_batch() -> dict[str, object]:
         ),
     )
     evidence_recollection_outcome = _run_stage(
-        "evidence_recollection_run_once", evidence_recollector.run_once,
+        "evidence_recollection_run_once",
+        lambda: evidence_recollector.run_once(task_id=task_id),
     )
+    if evidence_recollection_outcome.scanned > 1 or evidence_recollection_outcome.finalized > 1:
+        raise _BatchStageError("evidence_target_task_scope_invalid")
 
     # Only non-sensitive, bounded outcome metadata is written to Actions logs.
     return {
         "environment": "staging",
         "branch_id": _EXPECTED_STAGING_BRANCH_ID,
+        "task_id": str(task_id),
         "worker_state": worker_outcome.state,
         "verifier_scanned": verifier_outcome.scanned,
         "verifier_finalized": verifier_outcome.finalized,
