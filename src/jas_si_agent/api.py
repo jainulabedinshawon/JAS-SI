@@ -772,12 +772,12 @@ async def security_and_rate_limit_middleware(
             )
             return response
 
-    # Apply a shared ingress limit to every versioned API route. Customer
-    # email endpoints additionally retain their stricter, separate abuse limiter.
-    if (
-        request.url.path.startswith("/v1/")
-        or request.url.path == "/internal/staging/config-identity-attestation"
-    ):
+    # Apply a shared ingress limit to every versioned API route. The
+    # internal Staging attestation is deliberately excluded here: its
+    # authenticated handler applies a DB-free process-local limit before
+    # contacting the Neon Control Plane, so this middleware never touches
+    # the runtime database for that diagnostic route.
+    if request.url.path.startswith("/v1/"):
         response = None
         try:
             client_ip = _api_client_ip(request)
@@ -1959,6 +1959,7 @@ def public_pricing_catalog() -> dict:
     include_in_schema=False,
 )
 def staging_config_identity_attestation(
+    request: Request,
     x_attestation_token: Optional[str] = Header(
         default=None,
         alias="X-JAS-SI-Staging-Attestation",
@@ -1990,6 +1991,22 @@ def staging_config_identity_attestation(
         expected_token, x_attestation_token
     ):
         raise HTTPException(status_code=404, detail="Not found")
+
+    # This diagnostic must not initialize or query the runtime PostgreSQL
+    # rate limiter before its database identity is independently attested.
+    # Apply the existing bounded-window policy only after the separate token
+    # is validated. This is per-process protection, not a cross-instance quota.
+    try:
+        client_ip = _api_client_ip(request)
+    except HTTPException:
+        raise
+    allowed, _, retry_after = _rate_limit_decision(client_ip)
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="Staging identity attestation rate limit exceeded",
+            headers={"Retry-After": str(retry_after)},
+        )
 
     expected_branch_id = os.getenv("JAS_SI_EXPECTED_NEON_BRANCH_ID")
     result = build_staging_config_identity_attestation(
