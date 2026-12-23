@@ -774,8 +774,8 @@ async def security_and_rate_limit_middleware(
 
     # Apply a shared ingress limit to every versioned API route. The
     # internal Staging attestation is deliberately excluded here: its
-    # authenticated handler applies a DB-free process-local limit before
-    # contacting the Neon Control Plane, so this middleware never touches
+    # route applies a DB-free process-local limit before token comparison
+    # and before contacting the Neon Control Plane, so this middleware never touches
     # the runtime database for that diagnostic route.
     if request.url.path.startswith("/v1/"):
         response = None
@@ -2003,9 +2003,14 @@ def staging_config_identity_attestation(
     expected_token = os.getenv("JAS_SI_STAGING_ATTESTATION_TOKEN")
     if (
         not isinstance(expected_token, str)
-        or len(expected_token.encode("utf-8")) < 32
-        or not x_attestation_token
-        or not hmac.compare_digest(expected_token, x_attestation_token)
+        or not expected_token.isascii()
+        or len(expected_token.encode("ascii")) < 32
+        or not isinstance(x_attestation_token, str)
+        or not x_attestation_token.isascii()
+        or not hmac.compare_digest(
+            expected_token.encode("ascii"),
+            x_attestation_token.encode("ascii"),
+        )
     ):
         raise HTTPException(status_code=404, detail="Not found")
 
