@@ -1974,7 +1974,7 @@ def staging_config_identity_attestation(
     if (
         not expected_staging_branch
         or not deployed_git_ref
-        or not hmac.compare_digest(expected_staging_branch, deployed_git_ref)
+        or expected_staging_branch != deployed_git_ref
     ):
         raise HTTPException(status_code=404, detail="Not found")
 
