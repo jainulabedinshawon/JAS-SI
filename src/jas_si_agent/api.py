@@ -1966,6 +1966,18 @@ def staging_config_identity_attestation(
     ):
         raise HTTPException(status_code=404, detail="Not found")
 
+    # Bind this diagnostic route to one explicitly configured Staging branch.
+    # Missing identity or any ref mismatch keeps the route indistinguishable
+    # from an absent route; no branch name is hardcoded into source.
+    expected_staging_branch = os.getenv("JAS_SI_STAGING_GIT_BRANCH", "").strip()
+    deployed_git_ref = os.getenv("VERCEL_GIT_COMMIT_REF", "").strip()
+    if (
+        not expected_staging_branch
+        or not deployed_git_ref
+        or not hmac.compare_digest(expected_staging_branch, deployed_git_ref)
+    ):
+        raise HTTPException(status_code=404, detail="Not found")
+
     expected_token = os.getenv("JAS_SI_STAGING_ATTESTATION_TOKEN")
     if not expected_token or not x_attestation_token or not hmac.compare_digest(
         expected_token, x_attestation_token
