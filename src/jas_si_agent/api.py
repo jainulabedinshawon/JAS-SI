@@ -774,7 +774,10 @@ async def security_and_rate_limit_middleware(
 
     # Apply a shared ingress limit to every versioned API route. Customer
     # email endpoints additionally retain their stricter, separate abuse limiter.
-    if request.url.path.startswith("/v1/"):
+    if (
+        request.url.path.startswith("/v1/")
+        or request.url.path == "/internal/staging/config-identity-attestation"
+    ):
         response = None
         try:
             client_ip = _api_client_ip(request)
@@ -892,6 +895,10 @@ async def security_and_rate_limit_middleware(
     ):
         response.headers["Access-Control-Allow-Origin"] = "https://hoppscotch.io"
         response.headers["Vary"] = "Origin"
+
+    if request.url.path == "/internal/staging/config-identity-attestation":
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
 
     response.headers["X-Request-ID"] = request.state.request_id
     response.headers["X-Content-Type-Options"] = "nosniff"
