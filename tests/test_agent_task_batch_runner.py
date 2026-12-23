@@ -46,6 +46,22 @@ class _Connection:
         return self.cursor_instance
 
 
+class TargetTaskGateTests(unittest.TestCase):
+    def test_target_task_id_is_required_and_parsed_as_uuid(self):
+        from jas_si_agent.agent_task_batch_runner import run_batch
+        with patch.dict("os.environ", {}, clear=True):
+            with self.assertRaises(_BatchStageError) as caught:
+                run_batch()
+        self.assertEqual(caught.exception.stage, "target_task_id_missing_or_invalid")
+
+    def test_target_task_id_rejects_malformed_uuid_before_database(self):
+        from jas_si_agent.agent_task_batch_runner import run_batch
+        with patch.dict("os.environ", {"JAS_SI_STAGING_TASK_ID": "not-a-uuid"}, clear=True):
+            with self.assertRaises(_BatchStageError) as caught:
+                run_batch()
+        self.assertEqual(caught.exception.stage, "target_task_id_missing_or_invalid")
+
+
 class StagingDsnGuardTests(unittest.TestCase):
     def _run_with_branch(self, branch_id: str):
         connection = _Connection(branch_id)
