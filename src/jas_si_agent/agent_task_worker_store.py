@@ -107,6 +107,35 @@ class PostgresAgentTaskWorkerStore:
         except Exception as exc:
             raise AgentTaskWorkerStoreError("Unable to claim agent task") from exc
 
+    def claim_targeted(self, *, task_id: uuid.UUID, lease_seconds: int = 60) -> AgentTaskLease | None:
+        """Claim only the requested GitHub repository-read task."""
+        if not isinstance(task_id, uuid.UUID):
+            raise ValueError("task_id must be a UUID")
+        self._validate_lease_seconds(lease_seconds)
+        try:
+            import psycopg
+            with self._connect() as connection, connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT task_id,tenant_id,task_type,input_payload,attempt_count,max_attempts,"
+                    "lease_fence,lease_expires_at "
+                    "FROM public.jas_si_agent_task_claim_targeted(%s,%s,%s)",
+                    (self._worker_id, task_id, lease_seconds),
+                )
+                row = cursor.fetchone()
+            if row is None:
+                return None
+            if row[0] != task_id or row[2] != "github.read_repository":
+                raise AgentTaskWorkerStoreError("Targeted claim returned a different task scope")
+            return AgentTaskLease(
+                task_id=row[0], tenant_id=row[1], task_type=row[2],
+                input_payload=row[3], attempt_count=row[4], max_attempts=row[5],
+                lease_fence=row[6], lease_expires_at=row[7],
+            )
+        except (ImportError, ValueError, AgentTaskWorkerStoreError):
+            raise
+        except Exception as exc:
+            raise AgentTaskWorkerStoreError("Unable to claim targeted agent task") from exc
+
     def renew(
         self, *, task_id: uuid.UUID, lease_fence: int, lease_seconds: int = 60
     ) -> bool:
