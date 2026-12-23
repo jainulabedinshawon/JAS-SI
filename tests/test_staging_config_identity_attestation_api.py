@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import unittest
 from dataclasses import replace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
 
@@ -20,6 +20,22 @@ class TestStagingConfigIdentityAttestationRoute(unittest.TestCase):
         self.settings_patcher.start()
         self.addCleanup(self.settings_patcher.stop)
         self.client = TestClient(api.app)
+        # Middleware rate limiting is external to the route under test.
+        # Keep route tests deterministic and entirely free of DB connections.
+        self.client_ip_patcher = patch.object(
+            api, "_api_client_ip", return_value="192.0.2.10"
+        )
+        self.client_ip_patcher.start()
+        self.addCleanup(self.client_ip_patcher.stop)
+        self.shared_limiter = Mock()
+        self.shared_limiter.check.return_value = (
+            True, api.settings.rate_limit_requests - 1, 0
+        )
+        self.limiter_patcher = patch.object(
+            api, "_get_api_rate_limiter", return_value=self.shared_limiter
+        )
+        self.limiter_patcher.start()
+        self.addCleanup(self.limiter_patcher.stop)
         self.env_patcher = patch.dict(
             os.environ,
             {
