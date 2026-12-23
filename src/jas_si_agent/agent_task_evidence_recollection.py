@@ -95,6 +95,44 @@ class PostgresAgentEvidenceRequestStore:
         except Exception as exc:
             raise AgentTaskVerifierStoreError("Unable to claim evidence recollection requests") from exc
 
+    def claim_targeted(self, *, task_id: uuid.UUID, lease_seconds: int = 120):
+        """Claim only an evidence request attached to the supplied task ID."""
+        if not isinstance(task_id, uuid.UUID):
+            raise ValueError("task_id must be a UUID")
+        if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or not 5 <= lease_seconds <= 300:
+            raise ValueError("evidence request lease must be between 5 and 300 seconds")
+        try:
+            import psycopg
+            with self._connect() as connection, connection.cursor() as cursor:
+                cursor.execute(
+                    """SELECT request_id,task_id,tenant_id,task_type,input_payload,
+                              result_payload,claim_token
+                         FROM public.jas_si_agent_evidence_request_claim_targeted(%s,%s)""",
+                    (task_id, lease_seconds),
+                )
+                rows = cursor.fetchall()
+            claimed = []
+            for row in rows:
+                request_id, row_task_id, tenant_id, task_type, input_payload, result_payload, token = row
+                if (not isinstance(request_id, uuid.UUID) or row_task_id != task_id
+                    or not isinstance(tenant_id, uuid.UUID) or not isinstance(token, uuid.UUID)
+                    or task_type != "github.read_repository"
+                    or not isinstance(input_payload, dict) or not isinstance(result_payload, dict)):
+                    raise AgentTaskVerifierStoreError("Targeted evidence claim returned an invalid task scope")
+                task = PersistedTask(
+                    task_id=row_task_id, tenant_id=tenant_id, task_type=task_type,
+                    input_payload=input_payload, verifier_claim_token=token,
+                )
+                report = WorkerTaskReport(
+                    task_id=row_task_id, claimed_success=True, result_payload=result_payload,
+                )
+                claimed.append((request_id, task, report))
+            return claimed
+        except (ImportError, ValueError, AgentTaskVerifierStoreError):
+            raise
+        except Exception as exc:
+            raise AgentTaskVerifierStoreError("Unable to claim targeted evidence request") from exc
+
     def record_inconclusive(self, *, request_id: uuid.UUID, task: PersistedTask, reason_code: str):
         import re
         if (
@@ -164,8 +202,20 @@ class AgentTaskEvidenceRecollector:
             raise ValueError("batch_size must be between 1 and 20")
         self._store, self._collector, self._batch_size = store, collector, batch_size
 
-    def run_once(self) -> EvidenceRecollectionBatchResult:
-        claimed = self._store.claim_pending(limit=self._batch_size, lease_seconds=120)
+    def run_once(self, *, task_id: uuid.UUID | None = None) -> EvidenceRecollectionBatchResult:
+        if task_id is not None:
+            if not isinstance(task_id, uuid.UUID):
+                raise ValueError("task_id must be a UUID")
+            claim_targeted = getattr(self._store, "claim_targeted", None)
+            if not callable(claim_targeted):
+                raise TypeError("store does not implement targeted evidence claiming")
+            claimed = claim_targeted(task_id=task_id, lease_seconds=120)
+            if any(task.task_id != task_id for _request_id, task, _report in claimed):
+                raise RuntimeError("Targeted evidence claim returned a different task")
+            if len(claimed) > 1:
+                raise RuntimeError("Targeted evidence claim returned multiple requests")
+        else:
+            claimed = self._store.claim_pending(limit=self._batch_size, lease_seconds=120)
         finalized = inconclusive = lost = 0
         for request_id, task, report in claimed:
             decision = verify_github_repository_task(task, report, collector=self._collector)
