@@ -75,6 +75,41 @@ class AgentTaskEvidenceRecollectorTests(unittest.TestCase):
         self.assertEqual(result.inconclusive, 0)
         self.assertEqual(result.lost_claim, 0)
 
+    def test_targeted_recollection_claims_only_requested_task(self):
+        store, collector = Mock(), Mock()
+        store.claim_targeted.return_value = [claimed_request()]
+        store.record_inconclusive.return_value = "pending"
+        decision = TaskVerificationDecision(
+            status=VerificationStatus.INCONCLUSIVE,
+            reason="INDEPENDENT_EVIDENCE_COLLECTION_FAILED",
+            task_id=TASK_ID,
+        )
+        with patch(
+            "jas_si_agent.agent_task_evidence_recollection.verify_github_repository_task",
+            return_value=decision,
+        ):
+            result = AgentTaskEvidenceRecollector(
+                store=store, collector=collector,
+            ).run_once(task_id=TASK_ID)
+        store.claim_targeted.assert_called_once_with(task_id=TASK_ID, lease_seconds=120)
+        store.claim_pending.assert_not_called()
+        self.assertEqual(result.scanned, 1)
+
+    def test_targeted_recollection_rejects_wrong_task(self):
+        store, collector = Mock(), Mock()
+        request_id, task, report = claimed_request()
+        wrong_task = PersistedTask(
+            task_id=uuid.uuid4(), tenant_id=task.tenant_id,
+            task_type=task.task_type, input_payload=task.input_payload,
+            verifier_claim_token=task.verifier_claim_token,
+        )
+        store.claim_targeted.return_value = [(request_id, wrong_task, report)]
+        with self.assertRaisesRegex(RuntimeError, "different task"):
+            AgentTaskEvidenceRecollector(
+                store=store, collector=collector,
+            ).run_once(task_id=TASK_ID)
+        store.claim_pending.assert_not_called()
+
     def test_inconclusive_evidence_never_calls_success_finalizer(self):
         store, collector = Mock(), Mock()
         store.claim_pending.return_value = [claimed_request()]
