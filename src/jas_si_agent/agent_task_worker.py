@@ -165,12 +165,21 @@ class AgentTaskWorker:
             cancelled.set()
             return
 
-    def run_once(self) -> WorkerOutcome:
-        """Claim and process at most one task. Empty queues return immediately."""
-        lease = self._store.claim(lease_seconds=self._lease_seconds)
+    def run_once(self, *, task_id: UUID | None = None) -> WorkerOutcome:
+        """Claim one queue item, or only the supplied task ID when targeted."""
+        if task_id is not None:
+            if not isinstance(task_id, UUID):
+                raise ValueError("task_id must be a UUID")
+            targeted_claim = getattr(self._store, "claim_targeted", None)
+            if not callable(targeted_claim):
+                raise TypeError("store does not implement targeted task claiming")
+            lease = targeted_claim(task_id=task_id, lease_seconds=self._lease_seconds)
+        else:
+            lease = self._store.claim(lease_seconds=self._lease_seconds)
         if lease is None:
-            return WorkerOutcome("idle")
-
+            return WorkerOutcome("idle", str(task_id) if task_id else None)
+        if task_id is not None and lease.task_id != task_id:
+            raise AgentTaskWorkerStoreError("Targeted worker claim returned a different task")
         task_id = str(lease.task_id)
         handler = self._handlers.get(lease.task_type)
         if handler is None:
