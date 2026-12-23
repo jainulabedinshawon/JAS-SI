@@ -44,6 +44,7 @@ class TestConfigIdentityAttestation(unittest.TestCase):
             "ep-cool-darkness-a5b6c7d8",
         )
         self.assertIsNone(neon_endpoint_id_from_dsn("postgresql://user:secret@db.example.com/db"))
+        self.assertIsNone(neon_endpoint_id_from_dsn("postgresql://user:secret@ep-cool-darkness-a5b6c7d8.attacker.example/db"))
         self.assertIsNone(neon_endpoint_id_from_dsn("not a uri"))
 
     def test_control_plane_resolves_endpoint_to_branch_with_get_only(self):
