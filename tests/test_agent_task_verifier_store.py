@@ -185,6 +185,22 @@ class AgentTaskVerifierStoreTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.make_store().claim_awaiting_verification(limit=limit)
 
+    def test_targeted_claim_uses_exact_task_id_routine(self):
+        tenant_id, token = uuid.uuid4(), uuid.uuid4()
+        row = (
+            TASK, tenant_id, "github.read_repository",
+            {"repository": "owner/project", "commit_sha": SHA, "paths": ["README.md"]},
+            {"repository": "owner/project"}, datetime.now(timezone.utc), token,
+        )
+        capture = []
+        context, _ = self.install_fake_psycopg([row], capture)
+        with context:
+            items = self.make_store().claim_targeted(task_id=TASK)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0][0].task_id, TASK)
+        self.assertEqual(capture[0][1], (TASK, 120))
+        self.assertIn("jas_si_agent_task_verification_claim_targeted", capture[0][0])
+
     def test_persists_inconclusive_outcome_with_claim_fence(self):
         capture = []
         context, _ = self.install_fake_psycopg(("awaiting_verification",), capture)
