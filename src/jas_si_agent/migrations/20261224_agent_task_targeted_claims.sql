@@ -297,9 +297,9 @@ BEGIN
 END;
 $function$;
 
-RESET ROLE;
-REVOKE CREATE ON SCHEMA public FROM jas_si_agent_task_owner;
-
+-- Function ACL changes must be performed while acting as the function
+-- owner. A migration login that owns the schema is not necessarily allowed
+-- to revoke another role's default PUBLIC EXECUTE grant after RESET ROLE.
 REVOKE ALL ON FUNCTION public.jas_si_agent_task_claim_targeted(uuid,uuid,integer) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.jas_si_agent_task_verification_claim(integer,integer) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.jas_si_agent_task_verification_claim_targeted(uuid,integer) FROM PUBLIC;
@@ -308,6 +308,9 @@ GRANT EXECUTE ON FUNCTION public.jas_si_agent_task_claim_targeted(uuid,uuid,inte
 GRANT EXECUTE ON FUNCTION public.jas_si_agent_task_verification_claim(integer,integer) TO jas_si_agent_verifier;
 GRANT EXECUTE ON FUNCTION public.jas_si_agent_task_verification_claim_targeted(uuid,integer) TO jas_si_agent_verifier;
 GRANT EXECUTE ON FUNCTION public.jas_si_agent_evidence_request_claim_targeted(uuid,integer) TO jas_si_agent_verifier;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA public FROM jas_si_agent_task_owner;
 
 DO $assert$
 DECLARE v_proc oid; v_owner text;
