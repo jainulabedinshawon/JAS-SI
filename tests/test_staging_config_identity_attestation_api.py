@@ -192,6 +192,35 @@ class TestStagingConfigIdentityAttestationRoute(unittest.TestCase):
         decision.assert_called_once_with("staging-config-identity-attestation")
         build.assert_not_called()
 
+    def test_non_ascii_configured_attestation_token_fails_closed(self):
+        with (
+            patch.dict(os.environ, {"JAS_SI_STAGING_ATTESTATION_TOKEN": "é" + "a" * 32}),
+            patch.object(api, "_rate_limit_decision", return_value=(True, 9, 0)) as decision,
+            patch.object(api, "build_staging_config_identity_attestation") as build,
+        ):
+            response = self.client.get(
+                "/internal/staging/config-identity-attestation",
+                headers={"X-JAS-SI-Staging-Attestation": "é" + "a" * 32},
+            )
+
+        self.assertEqual(response.status_code, 404)
+        decision.assert_called_once_with("staging-config-identity-attestation")
+        build.assert_not_called()
+
+    def test_non_ascii_supplied_attestation_token_fails_closed(self):
+        with (
+            patch.object(api, "_rate_limit_decision", return_value=(True, 9, 0)) as decision,
+            patch.object(api, "build_staging_config_identity_attestation") as build,
+        ):
+            response = self.client.get(
+                "/internal/staging/config-identity-attestation",
+                headers={"X-JAS-SI-Staging-Attestation": "é" + "a" * 32},
+            )
+
+        self.assertEqual(response.status_code, 404)
+        decision.assert_called_once_with("staging-config-identity-attestation")
+        build.assert_not_called()
+
     def test_attestation_route_never_initializes_shared_database_limiter(self):
         expected = {
             "status": "NOT_VERIFIED",
