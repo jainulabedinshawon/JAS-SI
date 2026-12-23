@@ -46,6 +46,7 @@ from jas_si_agent.github_capability_identity import CertificateWorkloadIdentityR
 from pydantic import BaseModel, Field
 
 from jas_si_agent.config import Settings
+from jas_si_agent.config_identity_attestation import build_staging_config_identity_attestation
 from jas_si_agent.api_rate_limit import PostgresApiRateLimiter
 from jas_si_agent.customer_rate_limit import PostgresCustomerRateLimiter
 from jas_si_agent.customer_identity import (
@@ -1944,6 +1945,38 @@ def public_plan_catalog() -> dict:
 def public_pricing_catalog() -> dict:
     """Compatibility alias for the public pricing preview; checkout remains disabled."""
     return get_plan_catalog()
+
+
+@app.get(
+    "/internal/staging/config-identity-attestation",
+    include_in_schema=False,
+)
+def staging_config_identity_attestation(
+    x_attestation_token: Optional[str] = Header(
+        default=None,
+        alias="X-JAS-SI-Staging-Attestation",
+    ),
+) -> dict:
+    """Secret-free Staging-only database/pepper identity diagnostic."""
+    # Fail closed and make the route indistinguishable from an absent route
+    # outside Preview or when its separate diagnostic token is not configured.
+    if settings.environment != "preview":
+        raise HTTPException(status_code=404, detail="Not found")
+
+    expected_token = os.getenv("JAS_SI_STAGING_ATTESTATION_TOKEN")
+    if not expected_token or not x_attestation_token or not hmac.compare_digest(
+        expected_token, x_attestation_token
+    ):
+        raise HTTPException(status_code=404, detail="Not found")
+
+    expected_branch_id = os.getenv("JAS_SI_EXPECTED_NEON_BRANCH_ID")
+    result = build_staging_config_identity_attestation(
+        runtime_database_url=settings.database_url,
+        issuance_database_url=settings.customer_api_key_database_url,
+        api_key_pepper=settings.api_key_pepper,
+        expected_branch_id=expected_branch_id,
+    )
+    return result
 
 
 @app.get("/health")
