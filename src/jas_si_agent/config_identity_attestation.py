@@ -159,11 +159,7 @@ def build_staging_config_identity_attestation(
     ):
         status = "VERIFIED"
         reason = "control_plane_endpoint_branches_match_expected"
-    elif (
-        runtime_branch_id is not None
-        and issuance_branch_id is not None
-        and (runtime_matches is False or issuance_matches is False or branches_match is False)
-    ):
+    elif runtime_matches is False or issuance_matches is False or branches_match is False:
         status = "FAILED"
         reason = "control_plane_branch_identity_mismatch"
     else:
@@ -175,8 +171,7 @@ def build_staging_config_identity_attestation(
         "reason": reason,
         "branch_identity_status": (
             "VERIFIED" if runtime_matches is True and issuance_matches is True and branches_match is True
-            else "FAILED" if runtime_branch_id is not None and issuance_branch_id is not None
-            and (runtime_matches is False or issuance_matches is False or branches_match is False)
+            else "FAILED" if runtime_matches is False or issuance_matches is False or branches_match is False
             else "NOT_VERIFIED"
         ),
         "runtime_branch_id": runtime_branch_id,
@@ -190,6 +185,7 @@ def build_staging_config_identity_attestation(
         "api_key_pepper_fingerprint": fingerprint,
         "api_key_pepper_status": "PRESENT" if fingerprint else "MISSING_OR_INVALID",
         "pepper_usage": "one_shared_api_process_setting",
+        "pepper_parity_status": "SAME_PROCESS_SETTING_NOT_CROSS_ENVIRONMENT_ATTESTED",
         "database_probe_performed": False,
         "neon_control_plane_api_called": bool(neon_api_key and neon_project_id),
     }
