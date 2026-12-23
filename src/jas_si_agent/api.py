@@ -1975,6 +1975,8 @@ def staging_config_identity_attestation(
         issuance_database_url=settings.customer_api_key_database_url,
         api_key_pepper=settings.api_key_pepper,
         expected_branch_id=expected_branch_id,
+        neon_project_id=os.getenv("JAS_SI_NEON_PROJECT_ID"),
+        neon_api_key=os.getenv("JAS_SI_NEON_API_KEY"),
     )
     return result
 
