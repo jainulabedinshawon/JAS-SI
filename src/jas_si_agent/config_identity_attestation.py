@@ -126,17 +126,25 @@ def build_staging_config_identity_attestation(
     )
     expected = expected if _BRANCH_ID_RE.fullmatch(expected) else None
 
+    provider_call_count = 0
+    provider_get = get or httpx.get
+
+    def counted_get(url, **kwargs):
+        nonlocal provider_call_count
+        provider_call_count += 1
+        return provider_get(url, **kwargs)
+
     runtime_branch_id = resolve_neon_endpoint_branch_id(
         project_id=neon_project_id,
         endpoint_id=runtime_endpoint_id,
         api_key=neon_api_key,
-        get=get,
+        get=counted_get,
     )
     issuance_branch_id = resolve_neon_endpoint_branch_id(
         project_id=neon_project_id,
         endpoint_id=issuance_endpoint_id,
         api_key=neon_api_key,
-        get=get,
+        get=counted_get,
     )
 
     runtime_matches = (
@@ -192,5 +200,5 @@ def build_staging_config_identity_attestation(
         "pepper_usage": "one_shared_api_process_setting",
         "pepper_parity_status": "SAME_PROCESS_SETTING_NOT_CROSS_ENVIRONMENT_ATTESTED",
         "database_probe_performed": False,
-        "neon_control_plane_api_called": bool(neon_api_key and neon_project_id),
+        "neon_control_plane_api_called": provider_call_count > 0,
     }
