@@ -80,6 +80,42 @@ class PostgresAgentTaskVerifierStore:
         except Exception as exc:
             raise AgentTaskVerifierStoreError("Unable to claim pending agent task verification records") from exc
 
+    def claim_targeted(self, *, task_id: uuid.UUID, lease_seconds: int = 120) -> list[tuple[PersistedTask, WorkerTaskReport]]:
+        """Claim only the requested task for independent verification."""
+        if not isinstance(task_id, uuid.UUID):
+            raise ValueError("task_id must be a UUID")
+        if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or not 5 <= lease_seconds <= 300:
+            raise ValueError("verifier lease must be between 5 and 300 seconds")
+        try:
+            import psycopg
+            with self._connect() as connection, connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT task_id,tenant_id,task_type,input_payload,result_payload,reported_at,verifier_claim_token "
+                    "FROM public.jas_si_agent_task_verification_claim_targeted(%s,%s)",
+                    (task_id, lease_seconds),
+                )
+                rows = cursor.fetchall()
+            items = []
+            for row in rows:
+                task_id_row, tenant_id, task_type, input_payload, result_payload, _reported_at, token = row
+                if (task_id_row != task_id or not isinstance(tenant_id, uuid.UUID)
+                    or not isinstance(token, uuid.UUID) or task_type != "github.read_repository"
+                    or not isinstance(input_payload, dict) or not isinstance(result_payload, dict)):
+                    raise AgentTaskVerifierStoreError("Targeted verifier claim returned an invalid task scope")
+                task = PersistedTask(
+                    task_id=task_id_row, tenant_id=tenant_id, task_type=task_type,
+                    input_payload=input_payload, verifier_claim_token=token,
+                )
+                report = WorkerTaskReport(
+                    task_id=task_id_row, claimed_success=True, result_payload=result_payload,
+                )
+                items.append((task, report))
+            return items
+        except (ImportError, ValueError, AgentTaskVerifierStoreError):
+            raise
+        except Exception as exc:
+            raise AgentTaskVerifierStoreError("Unable to claim targeted task verification") from exc
+
     def record_inconclusive(self, *, task: PersistedTask, reason_code: str) -> str | None:
         """Persist a task-bound inconclusive outcome and apply bounded retry policy."""
         import re
