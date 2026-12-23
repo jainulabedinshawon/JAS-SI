@@ -116,5 +116,73 @@ class TestStagingConfigIdentityAttestationRoute(unittest.TestCase):
         self.assertNotIn("test-neon-token", response.text)
 
 
+    def test_attestation_route_uses_shared_rate_limit_and_denies_before_builder(self):
+        with (
+            patch.object(api, "_api_client_ip", return_value="192.0.2.10"),
+            patch.object(api, "_get_api_rate_limiter") as get_limiter,
+            patch.object(api, "build_staging_config_identity_attestation") as build,
+        ):
+            limiter = get_limiter.return_value
+            limiter.check.return_value = (False, 0, 37)
+            response = self.client.get(
+                "/internal/staging/config-identity-attestation",
+                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token"},
+            )
+
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.headers.get("Retry-After"), "37")
+        limiter.check.assert_called_once_with(
+            "192.0.2.10",
+            limit=api.settings.rate_limit_requests,
+            window_seconds=api.settings.rate_limit_window_seconds,
+        )
+        build.assert_not_called()
+
+    def test_attestation_route_fails_closed_when_shared_rate_limiter_unavailable(self):
+        with (
+            patch.object(api, "_api_client_ip", return_value="192.0.2.10"),
+            patch.object(
+                api,
+                "_get_api_rate_limiter",
+                side_effect=RuntimeError("synthetic limiter failure"),
+            ),
+            patch.object(api, "build_staging_config_identity_attestation") as build,
+        ):
+            response = self.client.get(
+                "/internal/staging/config-identity-attestation",
+                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token"},
+            )
+
+        self.assertEqual(response.status_code, 503)
+        build.assert_not_called()
+
+    def test_attestation_responses_are_not_cacheable(self):
+        expected = {
+            "status": "NOT_VERIFIED",
+            "database_probe_performed": False,
+            "api_key_pepper_fingerprint": None,
+        }
+        with patch.object(
+            api,
+            "build_staging_config_identity_attestation",
+            return_value=expected,
+        ):
+            success = self.client.get(
+                "/internal/staging/config-identity-attestation",
+                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token"},
+            )
+        self.assertEqual(success.status_code, 200)
+        self.assertEqual(success.headers.get("Cache-Control"), "no-store")
+        self.assertEqual(success.headers.get("Pragma"), "no-cache")
+
+        hidden = self.client.get(
+            "/internal/staging/config-identity-attestation",
+            headers={"X-JAS-SI-Staging-Attestation": "wrong-token"},
+        )
+        self.assertEqual(hidden.status_code, 404)
+        self.assertEqual(hidden.headers.get("Cache-Control"), "no-store")
+        self.assertEqual(hidden.headers.get("Pragma"), "no-cache")
+
+
 if __name__ == "__main__":
     unittest.main()
