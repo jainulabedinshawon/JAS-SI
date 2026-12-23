@@ -132,14 +132,13 @@ class TestStagingConfigIdentityAttestationRoute(unittest.TestCase):
         self.assertNotIn("test-neon-token", response.text)
 
 
-    def test_attestation_route_uses_shared_rate_limit_and_denies_before_builder(self):
+    def test_attestation_rate_limit_runs_after_token_and_before_builder(self):
         with (
             patch.object(api, "_api_client_ip", return_value="192.0.2.10"),
-            patch.object(api, "_get_api_rate_limiter") as get_limiter,
+            patch.object(api, "_rate_limit_decision", return_value=(False, 0, 37)) as decision,
+            patch.object(api, "_get_api_rate_limiter") as get_shared_limiter,
             patch.object(api, "build_staging_config_identity_attestation") as build,
         ):
-            limiter = get_limiter.return_value
-            limiter.check.return_value = (False, 0, 37)
             response = self.client.get(
                 "/internal/staging/config-identity-attestation",
                 headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token"},
@@ -147,30 +146,40 @@ class TestStagingConfigIdentityAttestationRoute(unittest.TestCase):
 
         self.assertEqual(response.status_code, 429)
         self.assertEqual(response.headers.get("Retry-After"), "37")
-        limiter.check.assert_called_once_with(
-            "192.0.2.10",
-            limit=api.settings.rate_limit_requests,
-            window_seconds=api.settings.rate_limit_window_seconds,
-        )
+        decision.assert_called_once_with("192.0.2.10")
+        get_shared_limiter.assert_not_called()
         build.assert_not_called()
 
-    def test_attestation_route_fails_closed_when_shared_rate_limiter_unavailable(self):
+    def test_invalid_token_is_rejected_before_local_rate_limit(self):
+        with patch.object(api, "_rate_limit_decision") as decision:
+            response = self.client.get(
+                "/internal/staging/config-identity-attestation",
+                headers={"X-JAS-SI-Staging-Attestation": "wrong-token"},
+            )
+
+        self.assertEqual(response.status_code, 404)
+        decision.assert_not_called()
+
+    def test_attestation_route_never_initializes_shared_database_limiter(self):
+        expected = {
+            "status": "NOT_VERIFIED",
+            "database_probe_performed": False,
+            "api_key_pepper_fingerprint": None,
+        }
         with (
-            patch.object(api, "_api_client_ip", return_value="192.0.2.10"),
             patch.object(
-                api,
-                "_get_api_rate_limiter",
-                side_effect=RuntimeError("synthetic limiter failure"),
-            ),
-            patch.object(api, "build_staging_config_identity_attestation") as build,
+                api, "_get_api_rate_limiter",
+                side_effect=AssertionError("shared PostgreSQL limiter must not run"),
+            ) as get_shared_limiter,
+            patch.object(api, "build_staging_config_identity_attestation", return_value=expected),
         ):
             response = self.client.get(
                 "/internal/staging/config-identity-attestation",
                 headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token"},
             )
 
-        self.assertEqual(response.status_code, 503)
-        build.assert_not_called()
+        self.assertEqual(response.status_code, 200)
+        get_shared_limiter.assert_not_called()
 
     def test_attestation_responses_are_not_cacheable(self):
         expected = {
