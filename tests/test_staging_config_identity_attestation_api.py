@@ -24,6 +24,8 @@ class TestStagingConfigIdentityAttestationRoute(unittest.TestCase):
             os.environ,
             {
                 "VERCEL_ENV": "preview",
+                "JAS_SI_STAGING_GIT_BRANCH": "feat/staging-config-identity-attestation-v1",
+                "VERCEL_GIT_COMMIT_REF": "feat/staging-config-identity-attestation-v1",
                 "JAS_SI_STAGING_ATTESTATION_TOKEN": "test-attestation-token",
                 "JAS_SI_EXPECTED_NEON_BRANCH_ID": "br-wandering-bonus-b32u1xg2",
                 "JAS_SI_NEON_PROJECT_ID": "odd-violet-93299575",
@@ -45,6 +47,30 @@ class TestStagingConfigIdentityAttestationRoute(unittest.TestCase):
 
     def test_route_is_hidden_when_vercel_environment_is_not_preview(self):
         with patch.dict(os.environ, {"VERCEL_ENV": "production"}):
+            response = self.client.get(
+                "/internal/staging/config-identity-attestation",
+                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token"},
+            )
+        self.assertEqual(response.status_code, 404)
+
+    def test_route_is_hidden_when_expected_staging_branch_is_missing(self):
+        with patch.dict(os.environ, {"JAS_SI_STAGING_GIT_BRANCH": ""}):
+            response = self.client.get(
+                "/internal/staging/config-identity-attestation",
+                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token"},
+            )
+        self.assertEqual(response.status_code, 404)
+
+    def test_route_is_hidden_when_deployed_git_ref_is_missing(self):
+        with patch.dict(os.environ, {"VERCEL_GIT_COMMIT_REF": ""}):
+            response = self.client.get(
+                "/internal/staging/config-identity-attestation",
+                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token"},
+            )
+        self.assertEqual(response.status_code, 404)
+
+    def test_route_is_hidden_when_deployed_git_ref_does_not_match_staging_branch(self):
+        with patch.dict(os.environ, {"VERCEL_GIT_COMMIT_REF": "another-preview-branch"}):
             response = self.client.get(
                 "/internal/staging/config-identity-attestation",
                 headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token"},
