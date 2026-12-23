@@ -202,6 +202,7 @@ class TestConfigIdentityAttestation(unittest.TestCase):
             get=fail_get,
         )
         self.assertEqual(result["status"], "NOT_VERIFIED")
+        self.assertTrue(result["neon_control_plane_api_called"])
         self.assertNotIn("secret-pass", repr(result))
         self.assertNotIn("secret-user", repr(result))
 
