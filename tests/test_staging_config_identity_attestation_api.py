@@ -1,0 +1,94 @@
+"""Route-level security tests for the internal Staging identity attestation."""
+
+from __future__ import annotations
+
+import os
+import unittest
+from dataclasses import replace
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from jas_si_agent import api
+
+
+class TestStagingConfigIdentityAttestationRoute(unittest.TestCase):
+    def setUp(self):
+        self.settings_patcher = patch.object(
+            api, "settings", replace(api.settings, environment="preview")
+        )
+        self.settings_patcher.start()
+        self.addCleanup(self.settings_patcher.stop)
+        self.client = TestClient(api.app)
+        self.env_patcher = patch.dict(
+            os.environ,
+            {
+                "VERCEL_ENV": "preview",
+                "JAS_SI_STAGING_ATTESTATION_TOKEN": "test-attestation-token",
+                "JAS_SI_EXPECTED_NEON_BRANCH_ID": "br-wandering-bonus-b32u1xg2",
+                "JAS_SI_NEON_PROJECT_ID": "odd-violet-93299575",
+                "JAS_SI_NEON_API_KEY": "test-neon-token",
+            },
+        )
+        self.env_patcher.start()
+        self.addCleanup(self.env_patcher.stop)
+
+    def test_route_is_hidden_outside_preview_environment(self):
+        with patch.object(
+            api, "settings", replace(api.settings, environment="production")
+        ):
+            response = self.client.get(
+                "/internal/staging/config-identity-attestation",
+                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token"},
+            )
+        self.assertEqual(response.status_code, 404)
+
+    def test_route_is_hidden_when_vercel_environment_is_not_preview(self):
+        with patch.dict(os.environ, {"VERCEL_ENV": "production"}):
+            response = self.client.get(
+                "/internal/staging/config-identity-attestation",
+                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token"},
+            )
+        self.assertEqual(response.status_code, 404)
+
+    def test_route_is_hidden_without_valid_separate_attestation_token(self):
+        for headers in ({}, {"X-JAS-SI-Staging-Attestation": "wrong-token"}):
+            with self.subTest(headers=headers):
+                response = self.client.get(
+                    "/internal/staging/config-identity-attestation",
+                    headers=headers,
+                )
+                self.assertEqual(response.status_code, 404)
+
+    def test_valid_token_returns_attestation_without_exposing_credentials(self):
+        expected = {
+            "status": "NOT_VERIFIED",
+            "database_probe_performed": False,
+            "api_key_pepper_fingerprint": None,
+        }
+        with patch.object(
+            api,
+            "build_staging_config_identity_attestation",
+            return_value=expected,
+        ) as build:
+            response = self.client.get(
+                "/internal/staging/config-identity-attestation",
+                headers={"X-JAS-SI-Staging-Attestation": "test-attestation-token"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), expected)
+        build.assert_called_once_with(
+            runtime_database_url=api.settings.database_url,
+            issuance_database_url=api.settings.customer_api_key_database_url,
+            api_key_pepper=api.settings.api_key_pepper,
+            expected_branch_id="br-wandering-bonus-b32u1xg2",
+            neon_project_id="odd-violet-93299575",
+            neon_api_key="test-neon-token",
+        )
+        self.assertNotIn("test-attestation-token", response.text)
+        self.assertNotIn("test-neon-token", response.text)
+
+
+if __name__ == "__main__":
+    unittest.main()
