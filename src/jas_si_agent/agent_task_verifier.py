@@ -22,6 +22,9 @@ class AgentTaskVerifierStore(Protocol):
     def claim_awaiting_verification(self, *, limit: int = 10, lease_seconds: int = 120):
         ...
 
+    def claim_targeted(self, *, task_id, lease_seconds: int = 120):
+        ...
+
     def release_claim(self, *, task) -> bool:
         ...
 
@@ -66,9 +69,22 @@ class AgentTaskVerifier:
         self._collector = collector
         self._batch_size = batch_size
 
-    def run_once(self) -> VerifierBatchResult:
-        """Atomically claim and process a bounded batch; abandoned claims expire."""
-        pending = self._store.claim_awaiting_verification(limit=self._batch_size, lease_seconds=120)
+    def run_once(self, *, task_id=None) -> VerifierBatchResult:
+        """Verify a bounded batch, or only the requested task when targeted."""
+        if task_id is not None:
+            import uuid
+            if not isinstance(task_id, uuid.UUID):
+                raise ValueError("task_id must be a UUID")
+            claim_targeted = getattr(self._store, "claim_targeted", None)
+            if not callable(claim_targeted):
+                raise TypeError("store does not implement targeted verifier claiming")
+            pending = claim_targeted(task_id=task_id, lease_seconds=120)
+            if any(task.task_id != task_id for task, _report in pending):
+                raise RuntimeError("Targeted verifier claim returned a different task")
+            if len(pending) > 1:
+                raise RuntimeError("Targeted verifier claim returned multiple tasks")
+        else:
+            pending = self._store.claim_awaiting_verification(limit=self._batch_size, lease_seconds=120)
         finalized = 0
         inconclusive = 0
         lost_race = 0
