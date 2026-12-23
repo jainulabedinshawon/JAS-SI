@@ -40,7 +40,11 @@ def neon_endpoint_id_from_dsn(dsn: Optional[str]) -> Optional[str]:
         return None
     if not hostname:
         return None
-    first_label = hostname.lower().split(".", 1)[0]
+    hostname = hostname.lower()
+    # A Neon-looking endpoint label on an unrelated host is not identity proof.
+    if not hostname.endswith(".neon.tech"):
+        return None
+    first_label = hostname.split(".", 1)[0]
     if first_label.endswith("-pooler"):
         first_label = first_label[:-7]
     return first_label if _ENDPOINT_ID_RE.fullmatch(first_label) else None
