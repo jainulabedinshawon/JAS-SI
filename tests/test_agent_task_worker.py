@@ -20,6 +20,7 @@ class FakeStore:
         self.cancel_ack = cancel_ack
         self.report_result = True
         self.claim_calls = []
+        self.targeted_claim_calls = []
         self.renew_calls = []
         self.ack_calls = []
         self.report_calls = []
@@ -29,6 +30,13 @@ class FakeStore:
         self.claim_calls.append(lease_seconds)
         lease, self.lease = self.lease, None
         return lease
+
+    def claim_targeted(self, *, task_id, lease_seconds):
+        self.targeted_claim_calls.append((task_id, lease_seconds))
+        if self.lease is not None and self.lease.task_id == task_id:
+            lease, self.lease = self.lease, None
+            return lease
+        return None
 
     def renew(self, *, task_id, lease_fence, lease_seconds):
         self.renew_calls.append((task_id, lease_fence, lease_seconds))
@@ -76,6 +84,38 @@ class AgentTaskWorkerTests(unittest.TestCase):
         outcome = self.make_worker(FakeStore(), handler).run_once()
         self.assertEqual(outcome.state, "idle")
         self.assertEqual(calls, [])
+
+    def test_targeted_run_claims_only_the_requested_task(self):
+        lease = make_lease()
+        store = FakeStore(lease)
+        handler = TaskHandler(
+            "reasoning", "read_repository",
+            lambda item: scoped_resource(item, "README.md"),
+            lambda _item, _cancelled: {"ok": True},
+        )
+        outcome = self.make_worker(store, handler).run_once(task_id=lease.task_id)
+        self.assertEqual(outcome.state, "awaiting_verification")
+        self.assertEqual(outcome.task_id, str(lease.task_id))
+        self.assertEqual(store.targeted_claim_calls, [(lease.task_id, 15)])
+        self.assertEqual(store.claim_calls, [])
+
+    def test_targeted_run_does_not_fall_back_to_queue_claim(self):
+        store = FakeStore(make_lease())
+        handler = TaskHandler(
+            "reasoning", "read_repository",
+            lambda item: scoped_resource(item, "README.md"),
+            lambda _item, _cancelled: {"ok": True},
+        )
+        with self.assertRaises(TypeError):
+            AgentTaskWorker(
+                store=type("LegacyStore", (), {
+                    "claim": store.claim, "renew": store.renew,
+                    "acknowledge_cancel": store.acknowledge_cancel,
+                    "report": store.report, "fail": store.fail,
+                })(),
+                handlers={"reasoning": handler}, lease_seconds=15,
+            ).run_once(task_id=uuid.uuid4())
+        self.assertEqual(store.claim_calls, [])
 
     def test_authorized_task_reports_only_for_verification(self):
         lease = make_lease()
