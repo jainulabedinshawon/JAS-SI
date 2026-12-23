@@ -146,7 +146,7 @@ class TestStagingConfigIdentityAttestationRoute(unittest.TestCase):
 
         self.assertEqual(response.status_code, 429)
         self.assertEqual(response.headers.get("Retry-After"), "37")
-        decision.assert_called_once_with("192.0.2.10")
+        decision.assert_called_once_with("staging-config-identity-attestation")
         get_shared_limiter.assert_not_called()
         build.assert_not_called()
 
@@ -160,7 +160,7 @@ class TestStagingConfigIdentityAttestationRoute(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 404)
-        decision.assert_called_once_with("192.0.2.10")
+        decision.assert_called_once_with("staging-config-identity-attestation")
 
     def test_rate_limit_blocks_invalid_token_before_authentication_comparison(self):
         with (
@@ -174,7 +174,7 @@ class TestStagingConfigIdentityAttestationRoute(unittest.TestCase):
 
         self.assertEqual(response.status_code, 429)
         self.assertEqual(response.headers.get("Retry-After"), "23")
-        decision.assert_called_once_with("192.0.2.10")
+        decision.assert_called_once_with("staging-config-identity-attestation")
         build.assert_not_called()
 
     def test_short_configured_attestation_token_fails_closed(self):
@@ -189,7 +189,7 @@ class TestStagingConfigIdentityAttestationRoute(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 404)
-        decision.assert_called_once_with("192.0.2.10")
+        decision.assert_called_once_with("staging-config-identity-attestation")
         build.assert_not_called()
 
     def test_attestation_route_never_initializes_shared_database_limiter(self):
