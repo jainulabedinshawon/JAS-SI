@@ -35,10 +35,11 @@ def neon_endpoint_id_from_dsn(dsn: Optional[str]) -> Optional[str]:
     if not isinstance(dsn, str) or not dsn:
         return None
     try:
-        hostname = urlsplit(dsn).hostname
+        parsed = urlsplit(dsn)
+        hostname = parsed.hostname
     except (TypeError, ValueError):
         return None
-    if not hostname:
+    if parsed.scheme.lower() not in {"postgres", "postgresql"} or not hostname:
         return None
     hostname = hostname.lower()
     # A Neon-looking endpoint label on an unrelated host is not identity proof.
