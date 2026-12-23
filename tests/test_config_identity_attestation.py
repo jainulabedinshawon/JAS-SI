@@ -149,6 +149,27 @@ class TestConfigIdentityAttestation(unittest.TestCase):
         self.assertEqual(result["status"], "FAILED")
         self.assertFalse(result["branches_match"])
 
+    def test_known_runtime_branch_mismatch_fails_even_if_issuance_unavailable(self):
+        def fake_get(url, **kwargs):
+            return FakeResponse({"endpoint": {
+                "id": "ep-cool-darkness-a5b6c7d8",
+                "project_id": "odd-violet-93299575",
+                "branch_id": "br-runtime-branch-123456",
+            }})
+
+        result = build_staging_config_identity_attestation(
+            runtime_database_url="postgresql://u:p@ep-cool-darkness-a5b6c7d8.us-east-2.aws.neon.tech/db",
+            issuance_database_url="postgresql://u:p@ep-warm-sunset-a1b2c3d4.us-east-2.aws.neon.tech/db",
+            api_key_pepper=b"p" * 40,
+            expected_branch_id="br-wandering-bonus-b32u1xg2",
+            neon_project_id="odd-violet-93299575",
+            neon_api_key="test-token",
+            get=fake_get,
+        )
+        self.assertEqual(result["status"], "FAILED")
+        self.assertEqual(result["branch_identity_status"], "FAILED")
+        self.assertIsNone(result["issuance_branch_id"])
+
     def test_provider_error_is_not_disclosed(self):
         def fail_get(*args, **kwargs):
             raise RuntimeError("https://secret-user:secret-pass@host")
