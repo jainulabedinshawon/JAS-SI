@@ -415,6 +415,13 @@ BEGIN
                     RAISE EXCEPTION 'Capability role % has direct % privilege on public.%',v_role,v_privilege,v_table;
                 END IF;
             END LOOP;
+            FOREACH v_privilege IN ARRAY ARRAY['SELECT','INSERT','UPDATE','REFERENCES'] LOOP
+                IF pg_catalog.has_any_column_privilege(
+                    v_role,pg_catalog.format('public.%I',v_table),v_privilege
+                ) THEN
+                    RAISE EXCEPTION 'Capability role % has direct column % privilege on public.%',v_role,v_privilege,v_table;
+                END IF;
+            END LOOP;
         END LOOP;
     END LOOP;
 
