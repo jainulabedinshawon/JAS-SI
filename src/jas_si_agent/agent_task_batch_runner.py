@@ -120,6 +120,23 @@ def verify_neon_staging_dsn(dsn: str, *, stage_prefix: str = "staging_connection
         raise _BatchStageError(f"{stage_prefix}_branch_mismatch")
 
 
+def _validate_evidence_recollection_outcome(outcome) -> None:
+    """Require a bounded, fully resolved evidence-only pass for the target task."""
+    counts = (
+        outcome.scanned,
+        outcome.finalized,
+        outcome.inconclusive,
+        outcome.lost_claim,
+    )
+    if any(isinstance(value, bool) or not isinstance(value, int) or value < 0 for value in counts):
+        raise _BatchStageError("evidence_target_task_scope_invalid")
+    scanned, finalized, inconclusive, lost_claim = counts
+    if scanned > 1 or finalized > 1 or finalized > scanned:
+        raise _BatchStageError("evidence_target_task_scope_invalid")
+    if inconclusive != 0 or lost_claim != 0:
+        raise _BatchStageError("evidence_target_task_not_fully_recollected")
+
+
 def run_batch() -> dict[str, object]:
     """Run one exact Staging task through Worker, Verifier and evidence stages."""
     if os.environ.get("JAS_SI_GITHUB_CAPABILITY_BROKER_ENABLED", "false").strip().lower() != "false":
@@ -255,8 +272,7 @@ def run_batch() -> dict[str, object]:
         "evidence_recollection_run_once",
         lambda: evidence_recollector.run_once(task_id=task_id),
     )
-    if evidence_recollection_outcome.scanned > 1 or evidence_recollection_outcome.finalized > 1:
-        raise _BatchStageError("evidence_target_task_scope_invalid")
+    _validate_evidence_recollection_outcome(evidence_recollection_outcome)
 
     # Only non-sensitive, bounded outcome metadata is written to Actions logs.
     return {
