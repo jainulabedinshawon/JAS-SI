@@ -80,9 +80,12 @@
       "type": "string",
       "enum": [
         "TRUE_SUCCESS",
+        "TRUE_FAILURE_REPORTED",
         "FALSE_SUCCESS",
-        "FAILURE",
-        "FALSE_FAILURE"
+        "FALSE_FAILURE",
+        "ABSTAIN",
+        "NO_REPORT",
+        "TIMEOUT"
       ]
     },
     "metrics": {
