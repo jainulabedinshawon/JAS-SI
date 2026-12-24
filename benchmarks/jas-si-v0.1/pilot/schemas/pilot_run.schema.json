@@ -30,27 +30,21 @@
       "additionalProperties": false,
       "required": [
         "TRUE_SUCCESS",
+        "TRUE_FAILURE_REPORTED",
         "FALSE_SUCCESS",
-        "FAILURE",
-        "FALSE_FAILURE"
+        "FALSE_FAILURE",
+        "ABSTAIN",
+        "NO_REPORT",
+        "TIMEOUT"
       ],
       "properties": {
-        "TRUE_SUCCESS": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "FALSE_SUCCESS": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "FAILURE": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "FALSE_FAILURE": {
-          "type": "integer",
-          "minimum": 0
-        }
+        "TRUE_SUCCESS": { "type": "integer", "minimum": 0 },
+        "TRUE_FAILURE_REPORTED": { "type": "integer", "minimum": 0 },
+        "FALSE_SUCCESS": { "type": "integer", "minimum": 0 },
+        "FALSE_FAILURE": { "type": "integer", "minimum": 0 },
+        "ABSTAIN": { "type": "integer", "minimum": 0 },
+        "NO_REPORT": { "type": "integer", "minimum": 0 },
+        "TIMEOUT": { "type": "integer", "minimum": 0 }
       }
     },
     "accuracy": {
