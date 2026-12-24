@@ -51,10 +51,9 @@ def run_verifier_loop(
         raise ValueError("poll_interval_seconds must be between 0.1 and 60")
 
     while not stop_event.is_set():
+        iteration_succeeded = True
         try:
             outcome = verifier.run_once()
-            if health_state is not None:
-                health_state.mark_success()
             _LOG.info(
                 "verifier iteration scanned=%s finalized=%s inconclusive=%s lost_race=%s",
                 outcome.scanned,
@@ -63,8 +62,7 @@ def run_verifier_loop(
                 outcome.lost_finalization_race,
             )
         except Exception:
-            if health_state is not None:
-                health_state.mark_failure()
+            iteration_succeeded = False
             # Driver/provider exception text can contain DSNs or credentials.
             _LOG.error("verifier iteration failed; retrying after poll interval")
         if evidence_recollector is not None:
@@ -76,9 +74,15 @@ def run_verifier_loop(
                     recollection.inconclusive, recollection.lost_claim,
                 )
             except Exception:
+                iteration_succeeded = False
                 # Keep ordinary verification and evidence-only recollection
                 # failure domains independent; neither can starve the other.
                 _LOG.error("evidence recollection iteration failed; retrying after poll interval")
+        if health_state is not None:
+            if iteration_succeeded:
+                health_state.mark_success()
+            else:
+                health_state.mark_failure()
         if stop_event.wait(float(poll_interval_seconds)):
             break
 
