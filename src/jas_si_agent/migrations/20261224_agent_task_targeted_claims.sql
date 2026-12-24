@@ -313,7 +313,7 @@ RESET ROLE;
 REVOKE CREATE ON SCHEMA public FROM jas_si_agent_task_owner;
 
 DO $assert$
-DECLARE v_proc oid; v_owner text;
+DECLARE v_proc oid; v_owner text; v_role text; v_table text; v_privilege text;
 BEGIN
     FOREACH v_proc IN ARRAY ARRAY[
         'public.jas_si_agent_task_claim_targeted(uuid,uuid,integer)'::regprocedure::oid,
@@ -384,11 +384,59 @@ BEGIN
         RAISE EXCEPTION 'Targeted task claim role-specific EXECUTE grants are invalid';
     END IF;
 
-    IF pg_catalog.has_table_privilege('jas_si_agent_worker','public.jas_si_agent_tasks','SELECT')
-       OR pg_catalog.has_table_privilege('jas_si_agent_worker','public.jas_si_agent_tasks','UPDATE')
-       OR pg_catalog.has_table_privilege('jas_si_agent_verifier','public.jas_si_agent_tasks','SELECT')
-       OR pg_catalog.has_table_privilege('jas_si_agent_verifier','public.jas_si_agent_tasks','UPDATE') THEN
-        RAISE EXCEPTION 'Worker or verifier capability has direct task table access';
-    END IF;
+    -- Capability roles must not bypass SECURITY DEFINER routines through
+    -- direct privileges on any task/evidence/review table. Check every
+    -- table-level privilege, not only SELECT and UPDATE on the task table.
+    FOREACH v_role IN ARRAY ARRAY['jas_si_agent_worker','jas_si_agent_verifier'] LOOP
+        FOREACH v_table IN ARRAY ARRAY[
+            'jas_si_agent_tasks',
+            'jas_si_agent_evidence_records',
+            'jas_si_agent_evidence_requests',
+            'jas_si_agent_task_review_events'
+        ] LOOP
+            FOREACH v_privilege IN ARRAY ARRAY[
+                'SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER'
+            ] LOOP
+                IF pg_catalog.has_table_privilege(
+                    v_role,pg_catalog.format('public.%I',v_table),v_privilege
+                ) THEN
+                    RAISE EXCEPTION 'Capability role % has direct % privilege on public.%',v_role,v_privilege,v_table;
+                END IF;
+            END LOOP;
+        END LOOP;
+    END LOOP;
+
+    -- Match the complete function surface required by the runner preflight.
+    -- Worker and verifier EXECUTE grants are mutually exclusive.
+    FOREACH v_proc IN ARRAY ARRAY[
+        'public.jas_si_agent_task_claim(uuid,integer)'::regprocedure::oid,
+        'public.jas_si_agent_task_claim_targeted(uuid,uuid,integer)'::regprocedure::oid,
+        'public.jas_si_agent_task_renew(uuid,uuid,bigint,integer)'::regprocedure::oid,
+        'public.jas_si_agent_task_ack_cancel(uuid,uuid,bigint)'::regprocedure::oid,
+        'public.jas_si_agent_task_report(uuid,uuid,bigint,jsonb)'::regprocedure::oid,
+        'public.jas_si_agent_task_fail(uuid,uuid,bigint,text,integer)'::regprocedure::oid
+    ] LOOP
+        IF NOT pg_catalog.has_function_privilege('jas_si_agent_worker',v_proc,'EXECUTE')
+           OR pg_catalog.has_function_privilege('jas_si_agent_verifier',v_proc,'EXECUTE') THEN
+            RAISE EXCEPTION 'Worker function EXECUTE boundary invalid for %',v_proc::regprocedure;
+        END IF;
+    END LOOP;
+
+    FOREACH v_proc IN ARRAY ARRAY[
+        'public.jas_si_agent_task_verification_claim(integer,integer)'::regprocedure::oid,
+        'public.jas_si_agent_task_verification_claim_targeted(uuid,integer)'::regprocedure::oid,
+        'public.jas_si_agent_task_verification_record_inconclusive(uuid,uuid,uuid,text)'::regprocedure::oid,
+        'public.jas_si_agent_task_verification_release(uuid,uuid,uuid)'::regprocedure::oid,
+        'public.jas_si_agent_task_finalize_success(uuid,uuid,uuid,uuid,text,bytea,jsonb,timestamptz)'::regprocedure::oid,
+        'public.jas_si_agent_evidence_request_claim(integer,integer)'::regprocedure::oid,
+        'public.jas_si_agent_evidence_request_claim_targeted(uuid,integer)'::regprocedure::oid,
+        'public.jas_si_agent_evidence_request_record_inconclusive(uuid,uuid,uuid,uuid,text)'::regprocedure::oid,
+        'public.jas_si_agent_evidence_request_finalize_success(uuid,uuid,uuid,uuid,uuid,text,bytea,jsonb,timestamptz)'::regprocedure::oid
+    ] LOOP
+        IF NOT pg_catalog.has_function_privilege('jas_si_agent_verifier',v_proc,'EXECUTE')
+           OR pg_catalog.has_function_privilege('jas_si_agent_worker',v_proc,'EXECUTE') THEN
+            RAISE EXCEPTION 'Verifier function EXECUTE boundary invalid for %',v_proc::regprocedure;
+        END IF;
+    END LOOP;
 END
 $assert$;
