@@ -33,6 +33,19 @@ class FakeVerifier:
         return outcome
 
 
+class FakeEvidenceRecollector:
+    def __init__(self, outcomes):
+        self.outcomes = iter(outcomes)
+        self.calls = 0
+
+    def run_once(self):
+        self.calls += 1
+        outcome = next(self.outcomes)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+
 class VerifierSupervisorTests(unittest.TestCase):
     def test_rejects_invalid_poll_intervals(self):
         for interval in (0, -1, 60.1, True, "2"):
@@ -69,6 +82,37 @@ class VerifierSupervisorTests(unittest.TestCase):
         stop = StopAfterWait()
         run_verifier_loop(verifier, stop_event=stop, poll_interval_seconds=0.5, health_state=state)
         self.assertFalse(state.is_ready())
+
+    def test_evidence_recollection_failure_revokes_readiness(self):
+        state = AgentHostHealthState()
+        state.mark_success()
+        verified = type("Batch", (), {"scanned": 0, "finalized": 0, "inconclusive": 0, "lost_finalization_race": 0})()
+        recollector = FakeEvidenceRecollector([RuntimeError("private DSN must not leak")])
+        verifier = FakeVerifier([verified])
+        stop = StopAfterWait()
+        run_verifier_loop(
+            verifier, stop_event=stop, poll_interval_seconds=0.5,
+            health_state=state, evidence_recollector=recollector,
+        )
+        self.assertEqual(verifier.calls, 1)
+        self.assertEqual(recollector.calls, 1)
+        self.assertFalse(state.is_ready())
+
+    def test_readiness_recovers_after_both_verification_and_recollection_succeed(self):
+        state = AgentHostHealthState()
+        state.mark_success()
+        verified = type("Batch", (), {"scanned": 0, "finalized": 0, "inconclusive": 0, "lost_finalization_race": 0})()
+        recollected = type("Batch", (), {"scanned": 0, "finalized": 0, "inconclusive": 0, "lost_claim": 0})()
+        recollector = FakeEvidenceRecollector([RuntimeError("temporary failure"), recollected])
+        verifier = FakeVerifier([verified, verified])
+        stop = StopAfterWait(stop_after=2)
+        run_verifier_loop(
+            verifier, stop_event=stop, poll_interval_seconds=0.5,
+            health_state=state, evidence_recollector=recollector,
+        )
+        self.assertEqual(verifier.calls, 2)
+        self.assertEqual(recollector.calls, 2)
+        self.assertTrue(state.is_ready())
 
     def test_retries_after_error_without_leaking_exception(self):
         outcome = type(
