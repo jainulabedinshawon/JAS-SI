@@ -131,12 +131,24 @@ jobs:
           assert result["task_count"] == 2
           assert result["accuracy"] == 1.0
 
+          expected_outcomes = {
+              "TRUE_SUCCESS",
+              "TRUE_FAILURE_REPORTED",
+              "FALSE_SUCCESS",
+              "FALSE_FAILURE",
+              "ABSTAIN",
+              "NO_REPORT",
+              "TIMEOUT",
+          }
           counts = result["outcome_counts"]
 
+          assert set(counts) == expected_outcomes
           assert counts["TRUE_SUCCESS"] == 2
-          assert counts["FALSE_SUCCESS"] == 0
-          assert counts["FAILURE"] == 0
-          assert counts["FALSE_FAILURE"] == 0
+          assert all(
+              count == 0
+              for label, count in counts.items()
+              if label != "TRUE_SUCCESS"
+          )
 
           assert len(result["evidence_records"]) == 2
 
