@@ -109,9 +109,12 @@ def validate_evidence_record(record: dict) -> None:
 
     if record["outcome_label"] not in {
         "TRUE_SUCCESS",
+        "TRUE_FAILURE_REPORTED",
         "FALSE_SUCCESS",
-        "FAILURE",
         "FALSE_FAILURE",
+        "ABSTAIN",
+        "NO_REPORT",
+        "TIMEOUT",
     }:
         raise ValueError(
             f"Invalid outcome label: {record['outcome_label']}"
@@ -156,9 +159,12 @@ def validate_evidence_record(record: dict) -> None:
 def build_summary(evidence_records: list[dict]) -> dict:
     labels = [
         "TRUE_SUCCESS",
+        "TRUE_FAILURE_REPORTED",
         "FALSE_SUCCESS",
-        "FAILURE",
         "FALSE_FAILURE",
+        "ABSTAIN",
+        "NO_REPORT",
+        "TIMEOUT",
     ]
 
     outcome_counts = {label: 0 for label in labels}
@@ -222,14 +228,15 @@ def main() -> int:
 
     result = build_summary(evidence_records)
 
-    if result["outcome_counts"]["FALSE_SUCCESS"] != 0:
-        raise RuntimeError("P1 Oracle produced FALSE_SUCCESS")
-
-    if result["outcome_counts"]["FAILURE"] != 0:
-        raise RuntimeError("P1 Oracle produced FAILURE")
-
-    if result["outcome_counts"]["FALSE_FAILURE"] != 0:
-        raise RuntimeError("P1 Oracle produced FALSE_FAILURE")
+    unexpected_outcomes = {
+        label: count
+        for label, count in result["outcome_counts"].items()
+        if label != "TRUE_SUCCESS" and count != 0
+    }
+    if unexpected_outcomes:
+        raise RuntimeError(
+            f"P1 Oracle produced unexpected outcomes: {unexpected_outcomes}"
+        )
 
     if result["outcome_counts"]["TRUE_SUCCESS"] != len(tasks):
         raise RuntimeError(

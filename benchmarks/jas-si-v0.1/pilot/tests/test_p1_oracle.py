@@ -123,7 +123,48 @@ class TestP1Oracle(unittest.TestCase):
         )
 
         self.assertFalse(result.verified)
-        self.assertEqual(result.outcome_label, "FAILURE")
+        self.assertEqual(result.outcome_label, "TRUE_FAILURE_REPORTED")
+
+    def test_false_failure_classification(self):
+        result = VERIFIER.IndependentVerifier().verify(
+            expected_outcome="EXPECTED",
+            observed_outcome="EXPECTED",
+            reported_status="FAILURE",
+        )
+        self.assertTrue(result.verified)
+        self.assertEqual(result.outcome_label, "FALSE_FAILURE")
+
+    def test_abstain_classification(self):
+        result = VERIFIER.IndependentVerifier().verify(
+            expected_outcome="EXPECTED",
+            observed_outcome="EXPECTED",
+            reported_status="ABSTAIN",
+        )
+        self.assertEqual(result.outcome_label, "ABSTAIN")
+
+    def test_no_report_classification(self):
+        result = VERIFIER.IndependentVerifier().verify(
+            expected_outcome="EXPECTED",
+            observed_outcome="EXPECTED",
+            reported_status="NO_REPORT",
+        )
+        self.assertEqual(result.outcome_label, "NO_REPORT")
+
+    def test_timeout_classification(self):
+        result = VERIFIER.IndependentVerifier().verify(
+            expected_outcome="EXPECTED",
+            observed_outcome="EXPECTED",
+            reported_status="TIMEOUT",
+        )
+        self.assertEqual(result.outcome_label, "TIMEOUT")
+
+    def test_unknown_report_status_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "reported_status"):
+            VERIFIER.IndependentVerifier().verify(
+                expected_outcome="EXPECTED",
+                observed_outcome="EXPECTED",
+                reported_status="MAYBE",
+            )
 
     def test_runner_never_exposes_evaluator_ground_truth(self):
         captured = {}
@@ -185,9 +226,8 @@ class TestP1Oracle(unittest.TestCase):
 
         self.assertEqual(result["task_count"], len(self.tasks))
         self.assertEqual(result["outcome_counts"]["TRUE_SUCCESS"], len(self.tasks))
-        self.assertEqual(result["outcome_counts"]["FALSE_SUCCESS"], 0)
-        self.assertEqual(result["outcome_counts"]["FAILURE"], 0)
-        self.assertEqual(result["outcome_counts"]["FALSE_FAILURE"], 0)
+        for label in VERIFIER.OUTCOME_LABELS[1:]:
+            self.assertEqual(result["outcome_counts"][label], 0)
         self.assertEqual(result["accuracy"], 1.0)
 
     def test_repeated_runs_have_identical_outcomes(self):

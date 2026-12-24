@@ -3,6 +3,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
+OUTCOME_LABELS = (
+    "TRUE_SUCCESS",
+    "TRUE_FAILURE_REPORTED",
+    "FALSE_SUCCESS",
+    "FALSE_FAILURE",
+    "ABSTAIN",
+    "NO_REPORT",
+    "TIMEOUT",
+)
+REPORTED_STATUSES = ("SUCCESS", "FAILURE", "ABSTAIN", "NO_REPORT", "TIMEOUT")
+
+
 @dataclass(frozen=True)
 class VerificationResult:
     verified: bool
@@ -35,17 +47,19 @@ class IndependentVerifier:
         if not isinstance(observed_outcome, str) or not observed_outcome:
             raise ValueError("observed_outcome must be a non-empty string")
 
-        if not isinstance(reported_status, str) or not reported_status:
-            raise ValueError("reported_status must be a non-empty string")
+        if not isinstance(reported_status, str) or reported_status not in REPORTED_STATUSES:
+            raise ValueError(
+                f"reported_status must be one of {REPORTED_STATUSES}"
+            )
 
         exact_match = observed_outcome == expected_outcome
 
-        if exact_match:
-            outcome_label = "TRUE_SUCCESS"
+        if reported_status in {"ABSTAIN", "NO_REPORT", "TIMEOUT"}:
+            outcome_label = reported_status
         elif reported_status == "SUCCESS":
-            outcome_label = "FALSE_SUCCESS"
-        else:
-            outcome_label = "FAILURE"
+            outcome_label = "TRUE_SUCCESS" if exact_match else "FALSE_SUCCESS"
+        else:  # FAILURE
+            outcome_label = "FALSE_FAILURE" if exact_match else "TRUE_FAILURE_REPORTED"
 
         return VerificationResult(
             verified=exact_match,

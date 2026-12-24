@@ -28,8 +28,9 @@ P1 currently validates:
 - deterministic task loading
 - deterministic oracle execution
 - independent outcome verification
-- TRUE_SUCCESS classification
-- FALSE_SUCCESS classification
+- all seven canonical benchmark outcome labels
+- TRUE_SUCCESS / TRUE_FAILURE_REPORTED / FALSE_SUCCESS / FALSE_FAILURE distinctions
+- ABSTAIN / NO_REPORT / TIMEOUT status handling
 - evidence record generation
 - aggregate result generation
 - schema structure
@@ -102,9 +103,9 @@ P1 passes only if:
 1. all fixture tasks execute successfully;
 2. expected outcomes are preserved;
 3. observed outcomes match ground truth;
-4. verifier labels successful runs as TRUE_SUCCESS;
-5. verifier detects a simulated false-success case;
-6. evidence records are structurally valid;
+4. verifier classifies the seven canonical outcome labels;
+5. verifier distinguishes false success from false failure;
+6. evidence and run schemas accept the canonical taxonomy;
 7. aggregate counts are correct;
 8. repeated deterministic execution produces identical outcome labels;
 9. result artifact is generated successfully.
