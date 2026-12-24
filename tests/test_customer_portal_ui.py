@@ -59,5 +59,19 @@ class CustomerPortalUiTests(unittest.TestCase):
         self.assertNotIn("key.token", response.text)
 
 
+    def test_portal_shows_personalized_christmas_card_and_print_option(self):
+        response = self.client.get("/customer")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('id="christmas-print"', response.text)
+        self.assertIn('id="christmas-org"', response.text)
+        self.assertIn('id="christmas-print-button"', response.text)
+        self.assertIn("Christmas Appreciation 2026", response.text)
+        self.assertIn("window.print()", response.text)
+        self.assertIn(
+            "document.getElementById('christmas-org').textContent=data.organization_name;",
+            response.text,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

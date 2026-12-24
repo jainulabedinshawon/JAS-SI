@@ -13,6 +13,27 @@ section{border:1px solid #e2e7f0;border-radius:12px;padding:18px}label{display:b
 button{margin-top:14px;padding:11px 16px;border:0;border-radius:8px;background:#182b4a;color:white;font-weight:600;cursor:pointer}
 button.secondary{background:#e8edf5;color:#182b4a}#notice{padding:12px;border-radius:8px;background:#eef3fa;min-height:22px}
 [hidden]{display:none!important}
+.christmas-card{
+  margin:20px 0;padding:24px;border:2px solid #b9d8c4;
+  border-radius:16px;background:#f4faf5;color:#183b2b;
+  text-align:center
+}
+.christmas-card h3{color:#17613b}
+.christmas-badge{
+  display:inline-block;padding:7px 12px;border-radius:20px;
+  background:#e4f2e8;color:#17613b;font-weight:700
+}
+@media print{
+  body *{visibility:hidden!important}
+  #christmas-print,#christmas-print *{visibility:visible!important}
+  #christmas-print{
+    display:block!important;position:absolute;left:0;top:0;
+    width:100%;box-sizing:border-box;margin:0;
+    border:3px solid #17613b;background:white;
+    color:#183b2b;box-shadow:none
+  }
+  #christmas-print button{display:none!important}
+}
 </style>
 </head>
 <body><main class="wrap">
@@ -32,6 +53,17 @@ button.secondary{background:#e8edf5;color:#182b4a}#notice{padding:12px;border-ra
 </div>
 <section id="account" hidden><h2>Account</h2><p><strong id="account-email"></strong></p><p id="account-org" class="muted"></p>
 <p>Account session is active. Create and manage your tenant-scoped API keys below.</p>
+<div id="christmas-print" class="christmas-card">
+  <h3>🎄 Merry Christmas 2026!</h3>
+  <p>With appreciation to</p>
+  <h2 id="christmas-org"></h2>
+  <p>Thank you for being part of the JAS-SI community.</p>
+  <p>Wishing you a joyful Christmas and a wonderful New Year.</p>
+  <p class="christmas-badge">🎁 Christmas Appreciation 2026</p>
+  <p>— JAS-SI Team</p>
+  <button id="christmas-print-button" type="button"
+    onclick="window.print()">Print / Save as PDF</button>
+</div>
 <button id="logout" class="secondary">Sign out</button>
 <hr><h3>Plans</h3>
 <div id="plan-list"></div>
@@ -84,6 +116,7 @@ async function request(path,body,idempotencyKey){
 function showAccount(data){
  document.getElementById('account-email').textContent=data.email;
  document.getElementById('account-org').textContent=data.organization_name;
+ document.getElementById('christmas-org').textContent=data.organization_name;
  auth.hidden=true;account.hidden=false;
  notice.textContent='You are signed in to JAS-SI.';
  loadApiKeys();
