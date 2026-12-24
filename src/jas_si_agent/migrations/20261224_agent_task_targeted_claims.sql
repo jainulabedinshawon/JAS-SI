@@ -337,6 +337,53 @@ BEGIN
             RAISE EXCEPTION 'Targeted task claim routine security boundary invalid';
         END IF;
     END LOOP;
+
+    -- Assert least-privilege EXECUTE grants explicitly: the worker may invoke
+    -- only its targeted claim routine; verifier routines belong only to the
+    -- verifier principal. SECURITY DEFINER does not replace this caller ACL.
+    IF NOT pg_catalog.has_function_privilege(
+           'jas_si_agent_worker',
+           'public.jas_si_agent_task_claim_targeted(uuid,uuid,integer)'::regprocedure,
+           'EXECUTE'
+       )
+       OR pg_catalog.has_function_privilege(
+           'jas_si_agent_verifier',
+           'public.jas_si_agent_task_claim_targeted(uuid,uuid,integer)'::regprocedure,
+           'EXECUTE'
+       )
+       OR NOT pg_catalog.has_function_privilege(
+           'jas_si_agent_verifier',
+           'public.jas_si_agent_task_verification_claim(integer,integer)'::regprocedure,
+           'EXECUTE'
+       )
+       OR NOT pg_catalog.has_function_privilege(
+           'jas_si_agent_verifier',
+           'public.jas_si_agent_task_verification_claim_targeted(uuid,integer)'::regprocedure,
+           'EXECUTE'
+       )
+       OR NOT pg_catalog.has_function_privilege(
+           'jas_si_agent_verifier',
+           'public.jas_si_agent_evidence_request_claim_targeted(uuid,integer)'::regprocedure,
+           'EXECUTE'
+       )
+       OR pg_catalog.has_function_privilege(
+           'jas_si_agent_worker',
+           'public.jas_si_agent_task_verification_claim(integer,integer)'::regprocedure,
+           'EXECUTE'
+       )
+       OR pg_catalog.has_function_privilege(
+           'jas_si_agent_worker',
+           'public.jas_si_agent_task_verification_claim_targeted(uuid,integer)'::regprocedure,
+           'EXECUTE'
+       )
+       OR pg_catalog.has_function_privilege(
+           'jas_si_agent_worker',
+           'public.jas_si_agent_evidence_request_claim_targeted(uuid,integer)'::regprocedure,
+           'EXECUTE'
+       ) THEN
+        RAISE EXCEPTION 'Targeted task claim role-specific EXECUTE grants are invalid';
+    END IF;
+
     IF pg_catalog.has_table_privilege('jas_si_agent_worker','public.jas_si_agent_tasks','SELECT')
        OR pg_catalog.has_table_privilege('jas_si_agent_worker','public.jas_si_agent_tasks','UPDATE')
        OR pg_catalog.has_table_privilege('jas_si_agent_verifier','public.jas_si_agent_tasks','SELECT')
