@@ -429,7 +429,13 @@ BEGIN
         'public.jas_si_agent_task_fail(uuid,uuid,bigint,text,integer)'::regprocedure::oid
     ] LOOP
         IF NOT pg_catalog.has_function_privilege('jas_si_agent_worker',v_proc,'EXECUTE')
-           OR pg_catalog.has_function_privilege('jas_si_agent_verifier',v_proc,'EXECUTE') THEN
+           OR pg_catalog.has_function_privilege('jas_si_agent_verifier',v_proc,'EXECUTE')
+           OR EXISTS (
+               SELECT 1 FROM pg_catalog.aclexplode(
+                   COALESCE((SELECT p.proacl FROM pg_catalog.pg_proc p WHERE p.oid=v_proc),
+                            pg_catalog.acldefault('f',(SELECT p.proowner FROM pg_catalog.pg_proc p WHERE p.oid=v_proc)))
+               ) acl WHERE acl.grantee=0 AND acl.privilege_type='EXECUTE'
+           ) THEN
             RAISE EXCEPTION 'Worker function EXECUTE boundary invalid for %',v_proc::regprocedure;
         END IF;
     END LOOP;
@@ -446,7 +452,13 @@ BEGIN
         'public.jas_si_agent_evidence_request_finalize_success(uuid,uuid,uuid,uuid,uuid,text,bytea,jsonb,timestamptz)'::regprocedure::oid
     ] LOOP
         IF NOT pg_catalog.has_function_privilege('jas_si_agent_verifier',v_proc,'EXECUTE')
-           OR pg_catalog.has_function_privilege('jas_si_agent_worker',v_proc,'EXECUTE') THEN
+           OR pg_catalog.has_function_privilege('jas_si_agent_worker',v_proc,'EXECUTE')
+           OR EXISTS (
+               SELECT 1 FROM pg_catalog.aclexplode(
+                   COALESCE((SELECT p.proacl FROM pg_catalog.pg_proc p WHERE p.oid=v_proc),
+                            pg_catalog.acldefault('f',(SELECT p.proowner FROM pg_catalog.pg_proc p WHERE p.oid=v_proc)))
+               ) acl WHERE acl.grantee=0 AND acl.privilege_type='EXECUTE'
+           ) THEN
             RAISE EXCEPTION 'Verifier function EXECUTE boundary invalid for %',v_proc::regprocedure;
         END IF;
     END LOOP;
