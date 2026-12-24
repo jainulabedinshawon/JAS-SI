@@ -10,6 +10,7 @@ from jas_si_agent.agent_task_batch_runner import (
     _connection_failure_stage,
     _EXPECTED_STAGING_BRANCH_ID,
     _run_stage,
+    _validate_evidence_recollection_outcome,
     verify_neon_staging_dsn,
 )
 
@@ -60,6 +61,44 @@ class TargetTaskGateTests(unittest.TestCase):
             with self.assertRaises(_BatchStageError) as caught:
                 run_batch()
         self.assertEqual(caught.exception.stage, "target_task_id_missing_or_invalid")
+
+
+class EvidenceRecollectionOutcomeTests(unittest.TestCase):
+    def test_accepts_empty_optional_recollection(self):
+        _validate_evidence_recollection_outcome(
+            SimpleNamespace(scanned=0, finalized=0, inconclusive=0, lost_claim=0)
+        )
+
+    def test_accepts_one_fully_finalized_request(self):
+        _validate_evidence_recollection_outcome(
+            SimpleNamespace(scanned=1, finalized=1, inconclusive=0, lost_claim=0)
+        )
+
+    def test_rejects_inconclusive_request(self):
+        with self.assertRaises(_BatchStageError) as caught:
+            _validate_evidence_recollection_outcome(
+                SimpleNamespace(scanned=1, finalized=0, inconclusive=1, lost_claim=0)
+            )
+        self.assertEqual(caught.exception.stage, "evidence_target_task_not_fully_recollected")
+
+    def test_rejects_lost_claim(self):
+        with self.assertRaises(_BatchStageError) as caught:
+            _validate_evidence_recollection_outcome(
+                SimpleNamespace(scanned=1, finalized=0, inconclusive=0, lost_claim=1)
+            )
+        self.assertEqual(caught.exception.stage, "evidence_target_task_not_fully_recollected")
+
+    def test_rejects_impossible_or_unbounded_counts(self):
+        for outcome in (
+            SimpleNamespace(scanned=2, finalized=0, inconclusive=0, lost_claim=0),
+            SimpleNamespace(scanned=0, finalized=1, inconclusive=0, lost_claim=0),
+            SimpleNamespace(scanned=-1, finalized=0, inconclusive=0, lost_claim=0),
+            SimpleNamespace(scanned=True, finalized=0, inconclusive=0, lost_claim=0),
+        ):
+            with self.subTest(outcome=outcome):
+                with self.assertRaises(_BatchStageError) as caught:
+                    _validate_evidence_recollection_outcome(outcome)
+                self.assertEqual(caught.exception.stage, "evidence_target_task_scope_invalid")
 
 
 class StagingDsnGuardTests(unittest.TestCase):
