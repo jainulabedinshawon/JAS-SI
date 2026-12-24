@@ -91,6 +91,7 @@ class AgentTaskTargetedClaimsMigrationContractTests(unittest.TestCase):
             "'jas_si_agent_evidence_requests'",
             "'jas_si_agent_task_review_events'",
             "has_table_privilege(",
+            "has_any_column_privilege(",
             "has_function_privilege('jas_si_agent_worker',v_proc,'execute')",
             "has_function_privilege('jas_si_agent_verifier',v_proc,'execute')",
             "acl.grantee=0 and acl.privilege_type='execute'",
