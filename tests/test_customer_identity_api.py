@@ -492,6 +492,71 @@ class TestCustomerIdentityApi(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
         registry.assert_not_called()
 
+    def test_registration_email_delivery_failure_keeps_generic_response(self):
+        private_error = "private SMTP diagnostic and one-time token must not escape"
+        with patch.object(
+            self.sender,
+            "send_link",
+            side_effect=api.CustomerEmailDeliveryError(private_error),
+        ), patch.object(api, "_log_security_event") as log_event:
+            response = self.client.post(
+                "/v1/customer/register",
+                json={
+                    "email": "user@example.test",
+                    "organization_name": "Example Organization",
+                },
+            )
+
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(
+            response.json(),
+            {"message": "If the address is eligible, a verification link has been sent."},
+        )
+        self.assertNotIn(private_error, response.text)
+        self.assertNotIn(self.store.link.token, response.text)
+        log_event.assert_called_once()
+        self.assertEqual(
+            log_event.call_args.args[0], "customer_email_delivery_failed"
+        )
+        self.assertEqual(
+            log_event.call_args.kwargs, {"reason_code": "smtp_delivery_failed"}
+        )
+        self.assertNotIn(private_error, repr(log_event.call_args))
+        self.assertNotIn(self.store.link.token, repr(log_event.call_args))
+
+
+    def test_login_email_delivery_failure_preserves_account_enumeration_protection(self):
+        private_error = "private SMTP diagnostic and one-time token must not escape"
+        with patch.object(
+            self.sender,
+            "send_link",
+            side_effect=api.CustomerEmailDeliveryError(private_error),
+        ), patch.object(api, "_log_security_event") as log_event:
+            known = self.client.post(
+                "/v1/customer/login", json={"email": "user@example.test"}
+            )
+            self.store.unknown_email = True
+            unknown = self.client.post(
+                "/v1/customer/login", json={"email": "unknown@example.test"}
+            )
+
+        self.assertEqual(known.status_code, 202)
+        self.assertEqual(unknown.status_code, 202)
+        self.assertEqual(known.json(), unknown.json())
+        self.assertNotIn(private_error, known.text)
+        self.assertNotIn(private_error, unknown.text)
+        self.assertNotIn(self.store.login_link.token, known.text)
+        log_event.assert_called_once()
+        self.assertEqual(
+            log_event.call_args.args[0], "customer_email_delivery_failed"
+        )
+        self.assertEqual(
+            log_event.call_args.kwargs, {"reason_code": "smtp_delivery_failed"}
+        )
+        self.assertNotIn(private_error, repr(log_event.call_args))
+        self.assertNotIn(self.store.login_link.token, repr(log_event.call_args))
+
+
     def test_customer_portal_is_served(self):
         response = self.client.get("/customer")
         self.assertEqual(response.status_code, 200)
