@@ -127,7 +127,7 @@ class TestAgentTaskStoreValidation(unittest.TestCase):
         for database_message, expected_phase in cases:
             with self.subTest(database_message=database_message):
                 class FakeDatabaseError(Exception):
-                    sqlstate = "22023"
+                    sqlstate = "42501"
 
                     def __init__(self):
                         super().__init__("SECRET_DSN api-key request-payload")
@@ -169,7 +169,7 @@ class TestAgentTaskStoreValidation(unittest.TestCase):
                     with self.assertLogs(
                         "jas_si_agent.agent_task_store", level="ERROR"
                     ) as captured:
-                        with self.assertRaises(AgentTaskIdempotencyConflict):
+                        with self.assertRaises(AgentTaskStoreError):
                             self.store.create(
                                 api_key_id=uuid.uuid4(),
                                 candidate_digest=b"x" * 32,
