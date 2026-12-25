@@ -113,6 +113,75 @@ class TestAgentTaskStoreValidation(unittest.TestCase):
         self.assertNotIn("api-key", output)
         self.assertNotIn("request-payload", output)
 
+    def test_create_logs_one_time_gate_phase_only_for_exact_database_message(self):
+        cases = (
+            (
+                "Task input is outside the one-time Staging gate allowlist",
+                "one_time_gate_allowlist",
+            ),
+            (
+                "Task input is outside the one-time Staging gate allowlist (detail)",
+                "database_operation",
+            ),
+        )
+        for database_message, expected_phase in cases:
+            with self.subTest(database_message=database_message):
+                class FakeDatabaseError(Exception):
+                    sqlstate = "22023"
+
+                    def __init__(self):
+                        super().__init__("SECRET_DSN api-key request-payload")
+                        self.diag = type(
+                            "Diagnostic", (), {"message_primary": database_message}
+                        )()
+
+                class FakeCursor:
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *args):
+                        return False
+
+                    def execute(self, query, params):
+                        raise FakeDatabaseError()
+
+                class FakeConnection:
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *args):
+                        return False
+
+                    def cursor(self):
+                        return FakeCursor()
+
+                psycopg = ModuleType("psycopg")
+                psycopg.connect = lambda dsn: FakeConnection()
+                psycopg_types = ModuleType("psycopg.types")
+                psycopg_json = ModuleType("psycopg.types.json")
+                psycopg_json.Jsonb = lambda value: value
+                modules = {
+                    "psycopg": psycopg,
+                    "psycopg.types": psycopg_types,
+                    "psycopg.types.json": psycopg_json,
+                }
+                with patch.dict(sys.modules, modules):
+                    with self.assertLogs(
+                        "jas_si_agent.agent_task_store", level="ERROR"
+                    ) as captured:
+                        with self.assertRaises(AgentTaskIdempotencyConflict):
+                            self.store.create(
+                                api_key_id=uuid.uuid4(),
+                                candidate_digest=b"x" * 32,
+                                **self.valid(),
+                            )
+                output = "\\n".join(captured.output)
+                self.assertIn(f"phase={expected_phase}", output)
+                self.assertNotIn(database_message, output)
+                self.assertNotIn("SECRET_DSN", output)
+                self.assertNotIn("api-key", output)
+                self.assertNotIn("request-payload", output)
+
     def _psycopg_with_sqlstate(self, sqlstate):
         class FakeDatabaseError(Exception):
             def __init__(self):
