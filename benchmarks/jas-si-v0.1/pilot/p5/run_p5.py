@@ -36,8 +36,16 @@ def validate_outcomes(outcomes: Any, condition_id: str) -> None:
             f"{condition_id}: outcomes must be a JSON object"
         )
 
+    unknown_keys = set(outcomes) - set(OUTCOME_KEYS)
+    missing_keys = set(OUTCOME_KEYS) - set(outcomes)
+    if unknown_keys or missing_keys:
+        raise ValueError(
+            f"{condition_id}: outcomes schema mismatch; "
+            f"missing={sorted(missing_keys)}, unknown={sorted(unknown_keys)}"
+        )
+
     for key in OUTCOME_KEYS:
-        value = outcomes.get(key)
+        value = outcomes[key]
 
         if isinstance(value, bool) or not isinstance(value, int):
             raise ValueError(
@@ -49,7 +57,7 @@ def validate_outcomes(outcomes: Any, condition_id: str) -> None:
                 f"{condition_id}: {key} cannot be negative"
             )
 
-    if sum(outcomes.values()) <= 0:
+    if sum(outcomes[key] for key in OUTCOME_KEYS) <= 0:
         raise ValueError(
             f"{condition_id}: total outcomes must be positive"
         )
@@ -64,6 +72,19 @@ def validate_fixture(cases: Any) -> None:
     for case in cases:
         if not isinstance(case, dict):
             raise ValueError("Every P5 case must be an object")
+
+        required_case_fields = {"case_id", "expected_pass", "conditions"}
+        optional_case_fields = {"description"}
+        missing_case = required_case_fields - set(case)
+        unknown_case = set(case) - required_case_fields - optional_case_fields
+        if missing_case or unknown_case:
+            raise ValueError(
+                f"P5 case schema mismatch: missing={sorted(missing_case)}, "
+                f"unknown={sorted(unknown_case)}"
+            )
+
+        if "description" in case and not isinstance(case["description"], str):
+            raise ValueError("P5 case description must be a string")
 
         case_id = case.get("case_id")
 
@@ -93,6 +114,18 @@ def validate_fixture(cases: Any) -> None:
             if not isinstance(condition, dict):
                 raise ValueError(
                     f"{case_id}: each condition must be an object"
+                )
+
+            condition_fields = {
+                "condition_id", "scripted_control", "outcomes"
+            }
+            missing_condition = condition_fields - set(condition)
+            unknown_condition = set(condition) - condition_fields
+            if missing_condition or unknown_condition:
+                raise ValueError(
+                    f"{case_id}: condition schema mismatch: "
+                    f"missing={sorted(missing_condition)}, "
+                    f"unknown={sorted(unknown_condition)}"
                 )
 
             condition_id = condition.get("condition_id")
