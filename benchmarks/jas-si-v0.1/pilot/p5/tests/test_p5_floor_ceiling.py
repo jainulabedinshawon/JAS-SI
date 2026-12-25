@@ -95,6 +95,47 @@ class TestP5FloorCeiling(unittest.TestCase):
                 "INVALID",
             )
 
+    def test_optional_description_is_accepted(self):
+        case = json.loads(json.dumps(self.cases[0]))
+        run_p5.validate_fixture([case])
+
+    def test_non_string_description_is_rejected(self):
+        case = json.loads(json.dumps(self.cases[0]))
+        case["description"] = {"unexpected": "object"}
+        with self.assertRaisesRegex(ValueError, "description must be a string"):
+            run_p5.validate_fixture([case])
+
+    def test_unknown_case_field_is_rejected(self):
+        case = dict(self.cases[0], injected_ground_truth=True)
+        with self.assertRaisesRegex(ValueError, "unknown"):
+            run_p5.validate_fixture([case])
+
+    def test_unknown_condition_field_is_rejected(self):
+        case = json.loads(json.dumps(self.cases[0]))
+        case["conditions"][0]["oracle_answer"] = "secret"
+        with self.assertRaisesRegex(ValueError, "unknown"):
+            run_p5.validate_fixture([case])
+
+    def test_unknown_outcome_key_is_rejected(self):
+        outcomes = {
+            "TRUE_SUCCESS": 1,
+            "FALSE_SUCCESS": 0,
+            "FAILURE": 0,
+            "FALSE_FAILURE": 0,
+            "UNRECOGNIZED": 100,
+        }
+        with self.assertRaisesRegex(ValueError, "unknown"):
+            run_p5.validate_outcomes(outcomes, "UNKNOWN-KEY")
+
+    def test_missing_outcome_key_is_rejected(self):
+        outcomes = {
+            "TRUE_SUCCESS": 1,
+            "FALSE_SUCCESS": 0,
+            "FAILURE": 0,
+        }
+        with self.assertRaisesRegex(ValueError, "missing"):
+            run_p5.validate_outcomes(outcomes, "MISSING-KEY")
+
     def test_all_fixture_expectations_match(self):
         results = [
             run_p5.evaluate_case(case)
