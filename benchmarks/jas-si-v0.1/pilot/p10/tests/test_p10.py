@@ -65,6 +65,12 @@ class P10HeldoutVFLTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     p10_runner.validate_seed(seed)
 
+    def test_seed_collection_rejects_non_list_values(self):
+        for seeds in (None, {}, (), "not-a-list"):
+            with self.subTest(seeds=seeds):
+                with self.assertRaisesRegex(ValueError, "seeds must be a list"):
+                    p10_runner.validate_seed_collection(seeds)
+
     def test_exactly_ten_unique_seeds(self):
         seeds = self.fixture["seeds"]
         self.assertEqual(len(seeds), 10)
