@@ -80,6 +80,17 @@ class TestP6LabelAudit(unittest.TestCase):
                 self.assertFalse(result["label_matches_ground_truth"])
                 self.assertTrue(result["passed"])
 
+    def test_unknown_case_field_is_rejected(self):
+        case = dict(self.cases[0], hidden_expected_value=True)
+        with self.assertRaisesRegex(ValueError, "unknown"):
+            run_p6.validate_fixture([case])
+
+    def test_missing_case_field_is_rejected(self):
+        case = dict(self.cases[0])
+        case.pop("observed_label")
+        with self.assertRaisesRegex(ValueError, "missing"):
+            run_p6.validate_fixture([case])
+
     def test_invalid_outcome_label_is_rejected(self):
         case = dict(self.cases[0])
         case["observed_label"] = "UNKNOWN_LABEL"
