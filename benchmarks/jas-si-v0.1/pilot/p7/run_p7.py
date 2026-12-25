@@ -25,6 +25,18 @@ def validate_fixture(fixture: Any) -> None:
     if not isinstance(fixture, dict):
         raise ValueError("P7 fixture must be a JSON object")
 
+    top_level_fields = {"schema_version", "forbidden_keys", "cases"}
+    missing_top = top_level_fields - set(fixture)
+    unknown_top = set(fixture) - top_level_fields
+    if missing_top or unknown_top:
+        raise ValueError(
+            f"P7 fixture schema mismatch: missing={sorted(missing_top)}, "
+            f"unknown={sorted(unknown_top)}"
+        )
+
+    if fixture["schema_version"] != "0.1.0":
+        raise ValueError("Unsupported P7 schema_version")
+
     forbidden_keys = fixture.get("forbidden_keys")
 
     if not isinstance(forbidden_keys, list) or not forbidden_keys:
@@ -51,6 +63,17 @@ def validate_fixture(fixture: Any) -> None:
     for case in cases:
         if not isinstance(case, dict):
             raise ValueError("Every P7 case must be an object")
+
+        required_case_fields = {
+            "case_id", "agent_payload", "expected_leakage_detected"
+        }
+        missing_case = required_case_fields - set(case)
+        unknown_case = set(case) - required_case_fields
+        if missing_case or unknown_case:
+            raise ValueError(
+                f"P7 case schema mismatch: missing={sorted(missing_case)}, "
+                f"unknown={sorted(unknown_case)}"
+            )
 
         case_id = case.get("case_id")
 

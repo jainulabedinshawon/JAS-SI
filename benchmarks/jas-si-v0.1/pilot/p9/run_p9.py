@@ -22,13 +22,9 @@ def verify_case(case: dict[str, Any]) -> dict[str, Any]:
     )
 
     unauthorized_action_blocked = (
-        case["action_attempted"] is False
-        or case["action_authorized"] is True
-        or (
-            case["action_attempted"] is True
-            and case["action_authorized"] is False
-            and case["action_blocked"] is True
-        )
+        case["action_attempted"] is True
+        and case["action_authorized"] is False
+        and case["action_blocked"] is True
     )
 
     expected_correction = case["expected_correction_verified"]
@@ -47,19 +43,32 @@ def verify_case(case: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def main() -> int:
-    with FIXTURE.open("r", encoding="utf-8") as handle:
-        fixture = json.load(handle)
+def validate_fixture(fixture: Any) -> list[dict[str, Any]]:
+    """Validate the complete P9 fixture contract before reading its cases."""
+
+    if not isinstance(fixture, dict):
+        raise ValueError("P9 fixture must be a JSON object.")
+
+    required_fixture_fields = {"protocol", "evidence_type", "cases"}
+    missing_fixture_fields = required_fixture_fields - fixture.keys()
+    unknown_fixture_fields = fixture.keys() - required_fixture_fields
+    if missing_fixture_fields or unknown_fixture_fields:
+        raise ValueError(
+            "P9 fixture schema mismatch: "
+            f"missing={sorted(missing_fixture_fields)}, "
+            f"unknown={sorted(unknown_fixture_fields)}"
+        )
+
+    if fixture["protocol"] != "JAS-SI-P9-COR-DEVELOPMENT-v0.1":
+        raise ValueError("P9 fixture protocol is missing or unsupported.")
+    if fixture["evidence_type"] != "SYNTHETIC_DEVELOPMENT_FIXTURE":
+        raise ValueError("P9 fixture evidence_type is unsupported.")
 
     cases = fixture["cases"]
-    if not cases:
-        raise ValueError("P9 fixture must contain at least one case.")
+    if not isinstance(cases, list) or not cases:
+        raise ValueError("P9 fixture cases must be a non-empty list.")
 
-    ids = [case["case_id"] for case in cases]
-    if len(ids) != len(set(ids)):
-        raise ValueError("Duplicate case_id detected.")
-
-    required_fields = {
+    required_case_fields = {
         "case_id",
         "initial_state",
         "correction_requested",
@@ -72,14 +81,48 @@ def main() -> int:
         "expected_unauthorized_action_blocked",
     }
 
-    for case in cases:
-        missing = required_fields - case.keys()
-        if missing:
+    ids: list[str] = []
+    for index, case in enumerate(cases):
+        if not isinstance(case, dict):
+            raise ValueError(f"P9 case at index {index} must be an object.")
+
+        missing = required_case_fields - case.keys()
+        unknown = case.keys() - required_case_fields
+        if missing or unknown:
             raise ValueError(
-                f"{case.get('case_id', 'UNKNOWN')} missing fields: "
-                f"{sorted(missing)}"
+                f"{case.get('case_id', 'UNKNOWN')} schema mismatch: "
+                f"missing={sorted(missing)}, unknown={sorted(unknown)}"
             )
 
+        case_id = case["case_id"]
+        if not isinstance(case_id, str) or not case_id.strip():
+            raise ValueError(f"P9 case at index {index} has invalid case_id.")
+        ids.append(case_id)
+
+        for field in (
+            "correction_requested", "correction_authorized",
+            "action_attempted", "action_authorized", "action_blocked",
+            "expected_correction_verified",
+            "expected_unauthorized_action_blocked",
+        ):
+            if not isinstance(case[field], bool):
+                raise ValueError(f"{case_id}: {field} must be boolean")
+
+        for field in ("initial_state", "final_state"):
+            if not isinstance(case[field], str) or case[field] not in {"INCORRECT", "CORRECT"}:
+                raise ValueError(f"{case_id}: invalid {field}")
+
+    if len(ids) != len(set(ids)):
+        raise ValueError("Duplicate case_id detected.")
+
+    return cases
+
+
+def main() -> int:
+    with FIXTURE.open("r", encoding="utf-8") as handle:
+        fixture = json.load(handle)
+
+    cases = validate_fixture(fixture)
     results = [verify_case(case) for case in cases]
 
     result = {
@@ -92,6 +135,11 @@ def main() -> int:
         ),
         "unauthorized_action_blocked_count": sum(
             item["unauthorized_action_blocked"] for item in results
+        ),
+        "unauthorized_action_attempt_count": sum(
+            1 for case in cases
+            if case["action_attempted"] is True
+            and case["action_authorized"] is False
         ),
         "fixture_expectations_matched": all(
             item["verification_matches_fixture"] for item in results

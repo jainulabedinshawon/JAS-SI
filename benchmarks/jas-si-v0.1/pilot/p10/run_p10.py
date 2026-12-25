@@ -23,6 +23,30 @@ def false_success_rate(true_success: int, false_success: int) -> float | None:
 
 
 def validate_seed(seed: dict[str, Any]) -> None:
+    if not isinstance(seed, dict):
+        raise ValueError("P10 seed must be an object.")
+
+    required_fields = {
+        "seed", "training_evidence_id", "heldout_evidence_id",
+        "verified_failure_feedback", "baseline_true_success",
+        "baseline_false_success", "post_feedback_true_success",
+        "post_feedback_false_success",
+    }
+    missing = required_fields - seed.keys()
+    unknown = seed.keys() - required_fields
+    if missing or unknown:
+        raise ValueError(
+            f"P10 seed schema mismatch: missing={sorted(missing)}, "
+            f"unknown={sorted(unknown)}"
+        )
+
+    if type(seed["seed"]) is not int or seed["seed"] < 1:
+        raise ValueError("P10 seed ID must be a positive integer.")
+
+    for field in ("training_evidence_id", "heldout_evidence_id"):
+        if not isinstance(seed[field], str) or not seed[field].strip():
+            raise ValueError(f"Seed {seed['seed']}: {field} must be a non-empty string.")
+
     count_fields = (
         "baseline_true_success",
         "baseline_false_success",
@@ -94,15 +118,10 @@ def apparatus_gate_passed(result: dict[str, Any]) -> bool:
 
 def empirical_release_gate_passed(result: dict[str, Any]) -> bool:
     """Synthetic fixtures can never satisfy the empirical release gate."""
-    return (
-        result.get("evidence_type") == "INDEPENDENT_REAL_WORLD_EMPIRICAL_DATA"
-        and result.get("independent_empirical_replications_established") is True
-        and result.get("all_feedback_verified") is True
-        and result.get("training_heldout_evidence_overlap_count") == 0
-        and result.get("seed_count") == REQUIRED_SEEDS
-        and result.get("required_seed_count") == REQUIRED_SEEDS
-        and result.get("empirical_threshold_met") is True
-    )
+    # Metadata fields are caller-controlled and cannot establish provenance.
+    # Until signed/independently reviewed evidence manifests are implemented,
+    # this gate must remain closed for every input.
+    return False
 
 
 def validate_seed_collection(seeds: Any) -> int:
@@ -118,7 +137,10 @@ def validate_seed_collection(seeds: Any) -> int:
     if len(seeds) != REQUIRED_SEEDS:
         raise ValueError(f"P10 requires exactly {REQUIRED_SEEDS} seeds.")
 
-    seed_ids = [item.get("seed") if isinstance(item, dict) else None for item in seeds]
+    for item in seeds:
+        validate_seed(item)
+
+    seed_ids = [item["seed"] for item in seeds]
     if len(set(seed_ids)) != REQUIRED_SEEDS:
         raise ValueError("P10 seed IDs must be unique.")
 
@@ -129,7 +151,6 @@ def validate_seed_collection(seeds: Any) -> int:
     heldout_ids = []
 
     for item in seeds:
-        validate_seed(item)
         training_ids.append(item["training_evidence_id"])
         heldout_ids.append(item["heldout_evidence_id"])
 
@@ -148,17 +169,47 @@ def validate_seed_collection(seeds: Any) -> int:
     return len(overlap)
 
 
+def validate_fixture(fixture: Any) -> list[dict[str, Any]]:
+    if not isinstance(fixture, dict):
+        raise ValueError("P10 fixture must be a JSON object.")
+
+    required_fields = {"protocol", "evidence_type", "practical_threshold_delta", "seeds"}
+    missing = required_fields - fixture.keys()
+    unknown = fixture.keys() - required_fields
+    if missing or unknown:
+        raise ValueError(
+            f"P10 fixture schema mismatch: missing={sorted(missing)}, "
+            f"unknown={sorted(unknown)}"
+        )
+
+    if fixture["protocol"] != "JAS-SI-P10-HELDOUT-VFL-DEVELOPMENT-v0.1":
+        raise ValueError("P10 fixture protocol is missing or unsupported.")
+    if fixture["evidence_type"] != "SYNTHETIC_DEVELOPMENT_FIXTURE":
+        raise ValueError("P10 fixture evidence_type is unsupported.")
+    threshold = fixture["practical_threshold_delta"]
+    if isinstance(threshold, bool) or not isinstance(threshold, (int, float)):
+        raise ValueError("P10 practical_threshold_delta must be numeric.")
+    if threshold != DELTA:
+        raise ValueError(
+            "Fixture practical_threshold_delta does not match the "
+            f"runner's declared DELTA ({DELTA})."
+        )
+
+    validate_seed_collection(fixture["seeds"])
+    return fixture["seeds"]
+
+
 def main() -> int:
     with FIXTURE.open("r", encoding="utf-8") as handle:
         fixture = json.load(handle)
 
+    seeds = validate_fixture(fixture)
     if fixture.get("practical_threshold_delta") != DELTA:
         raise ValueError(
             "Fixture practical_threshold_delta does not match the "
             f"runner's declared DELTA ({DELTA})."
         )
 
-    seeds = fixture["seeds"]
     overlap_count = validate_seed_collection(seeds)
 
     per_seed = [calculate_seed(item) for item in seeds]
