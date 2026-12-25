@@ -7,11 +7,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Mapping
+
+
+logger = logging.getLogger(__name__)
 
 
 class AgentTaskStoreError(RuntimeError):
@@ -282,7 +286,27 @@ class PostgresAgentTaskStore:
         except AgentTaskStoreError:
             raise
         except Exception as exc:
-            if getattr(exc, "sqlstate", None) == "22023":
+            # Emit only non-sensitive failure metadata; never log DSNs, API-key
+            # material, request payloads, or database exception messages.
+            # Classify only fixed, database-owned messages. Never emit the
+            # database message itself or any caller-controlled value.
+            primary_message = getattr(getattr(exc, "diag", None), "message_primary", None)
+            persistence_phase = {
+                "Task input is outside the one-time Staging gate allowlist":
+                    "one_time_gate_allowlist",
+                "Agent task API key is not authorized":
+                    "database_api_key_authorization",
+            }.get(primary_message, "database_operation")
+            logger.error(
+                "agent task persistence failed (exception_type=%s, sqlstate=%s, phase=%s)",
+                type(exc).__name__,
+                getattr(exc, "sqlstate", None) or "unavailable",
+                persistence_phase,
+            )
+            if (
+                getattr(exc, "sqlstate", None) == "22023"
+                and primary_message != "Task input is outside the one-time Staging gate allowlist"
+            ):
                 raise AgentTaskIdempotencyConflict(
                     "Idempotency key conflicts with a different request"
                 ) from exc
