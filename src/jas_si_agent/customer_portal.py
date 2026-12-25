@@ -39,6 +39,7 @@ button.secondary{background:#e8edf5;color:#182b4a}#notice{padding:12px;border-ra
 <body><main class="wrap">
 <h1>JAS-SI Customer Portal</h1>
 <p class="muted">Create your account or sign in using a secure, one-time email link.</p>
+<p class="muted">If a link does not arrive, check your spam or junk folder and confirm the email address. You can try again later; repeated requests may be rate-limited.</p>
 <p id="notice" role="status" aria-live="polite">Checking your account session…</p>
 <div class="grid" id="auth">
 <section><h2>Create account</h2>
