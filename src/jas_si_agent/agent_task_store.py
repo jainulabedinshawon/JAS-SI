@@ -303,7 +303,10 @@ class PostgresAgentTaskStore:
                 getattr(exc, "sqlstate", None) or "unavailable",
                 persistence_phase,
             )
-            if getattr(exc, "sqlstate", None) == "22023":
+            if (
+                getattr(exc, "sqlstate", None) == "22023"
+                and primary_message != "Task input is outside the one-time Staging gate allowlist"
+            ):
                 raise AgentTaskIdempotencyConflict(
                     "Idempotency key conflicts with a different request"
                 ) from exc
