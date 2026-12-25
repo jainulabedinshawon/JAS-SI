@@ -102,6 +102,8 @@ class TestP8MetricRecalculation(unittest.TestCase):
 
     def test_fixture_duplicate_ids_are_rejected(self):
         invalid = {
+            "schema_version": "0.1.0",
+            "fixture_id": "P8-DUPLICATE",
             "records": [
                 record("same", "A", "TRUE_SUCCESS"),
                 record("same", "B", "FALSE_SUCCESS"),
@@ -114,8 +116,39 @@ class TestP8MetricRecalculation(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Duplicate run_id"):
                     load_fixture()
 
+    def test_unknown_fixture_field_is_rejected(self):
+        invalid = {
+            "schema_version": "0.1.0",
+            "fixture_id": "P8-TEST",
+            "records": [record("1", "A", "TRUE_SUCCESS")],
+            "unreviewed": True,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fixture.json"
+            path.write_text(json.dumps(invalid), encoding="utf-8")
+            with patch("run_p8_metrics.FIXTURE", path):
+                with self.assertRaisesRegex(ValueError, "unknown"):
+                    load_fixture()
+
+    def test_unknown_record_field_is_rejected(self):
+        invalid = {
+            "schema_version": "0.1.0",
+            "fixture_id": "P8-TEST",
+            "records": [
+                dict(record("1", "A", "TRUE_SUCCESS"), oracle_label="TRUE_SUCCESS")
+            ],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fixture.json"
+            path.write_text(json.dumps(invalid), encoding="utf-8")
+            with patch("run_p8_metrics.FIXTURE", path):
+                with self.assertRaisesRegex(ValueError, "unknown"):
+                    load_fixture()
+
     def test_invalid_outcome_is_rejected(self):
         invalid = {
+            "schema_version": "0.1.0",
+            "fixture_id": "P8-INVALID-OUTCOME",
             "records": [
                 record("1", "A", "MADE_UP_LABEL"),
             ]
