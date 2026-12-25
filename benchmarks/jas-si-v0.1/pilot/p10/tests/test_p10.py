@@ -20,6 +20,51 @@ class P10HeldoutVFLTests(unittest.TestCase):
         with p10_runner.FIXTURE.open("r", encoding="utf-8") as handle:
             cls.fixture = json.load(handle)
 
+    def test_fixture_rejects_unknown_top_level_field(self):
+        fixture = dict(self.fixture, unreviewed_metadata=True)
+        with self.assertRaisesRegex(ValueError, "fixture schema mismatch"):
+            p10_runner.validate_fixture(fixture)
+
+    def test_fixture_rejects_missing_top_level_field(self):
+        fixture = dict(self.fixture)
+        del fixture["protocol"]
+        with self.assertRaisesRegex(ValueError, "fixture schema mismatch"):
+            p10_runner.validate_fixture(fixture)
+
+    def test_fixture_rejects_unsupported_protocol_and_evidence_type(self):
+        for field, value in (("protocol", "unknown"), ("evidence_type", "REAL_WORLD")):
+            with self.subTest(field=field):
+                fixture = dict(self.fixture, **{field: value})
+                with self.assertRaisesRegex(ValueError, field):
+                    p10_runner.validate_fixture(fixture)
+
+    def test_fixture_rejects_non_numeric_or_mismatched_threshold(self):
+        for value in (True, "0.10", 0.20):
+            with self.subTest(value=value):
+                fixture = dict(self.fixture, practical_threshold_delta=value)
+                with self.assertRaisesRegex(ValueError, "practical_threshold_delta"):
+                    p10_runner.validate_fixture(fixture)
+
+    def test_seed_rejects_missing_and_unknown_fields(self):
+        seed = dict(self.fixture["seeds"][0])
+        seed.pop("heldout_evidence_id")
+        with self.assertRaisesRegex(ValueError, "seed schema mismatch"):
+            p10_runner.validate_seed(seed)
+
+        seed = dict(self.fixture["seeds"][0], hidden_oracle="answer")
+        with self.assertRaisesRegex(ValueError, "seed schema mismatch"):
+            p10_runner.validate_seed(seed)
+
+    def test_seed_rejects_non_object_and_invalid_identity_fields(self):
+        with self.assertRaisesRegex(ValueError, "must be an object"):
+            p10_runner.validate_seed([])
+
+        for field, value in (("seed", True), ("training_evidence_id", " "), ("heldout_evidence_id", None)):
+            with self.subTest(field=field):
+                seed = dict(self.fixture["seeds"][0], **{field: value})
+                with self.assertRaises(ValueError):
+                    p10_runner.validate_seed(seed)
+
     def test_exactly_ten_unique_seeds(self):
         seeds = self.fixture["seeds"]
         self.assertEqual(len(seeds), 10)
@@ -129,7 +174,7 @@ class P10HeldoutVFLTests(unittest.TestCase):
             "required_seed_count": 10,
             "empirical_threshold_met": True,
         }
-        self.assertTrue(
+        self.assertFalse(
             p10_runner.empirical_release_gate_passed(otherwise_valid)
         )
 
