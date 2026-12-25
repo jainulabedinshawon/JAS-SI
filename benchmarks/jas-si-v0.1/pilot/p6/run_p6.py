@@ -68,8 +68,12 @@ def validate_fixture(cases: Any) -> None:
             raise ValueError("Every P6 case must be an object")
 
         missing = required_fields - set(case.keys())
-        if missing:
-            raise ValueError(f"Missing fields: {sorted(missing)}")
+        unknown = set(case.keys()) - required_fields
+        if missing or unknown:
+            raise ValueError(
+                f"P6 case schema mismatch: missing={sorted(missing)}, "
+                f"unknown={sorted(unknown)}"
+            )
 
         case_id = case["case_id"]
 
@@ -91,7 +95,10 @@ def validate_fixture(cases: Any) -> None:
                     f"{case_id}: {field} must be a boolean"
                 )
 
-        if case["observed_label"] not in OUTCOME_LABELS:
+        if (
+            not isinstance(case["observed_label"], str)
+            or case["observed_label"] not in OUTCOME_LABELS
+        ):
             raise ValueError(
                 f"{case_id}: invalid observed_label "
                 f"{case['observed_label']!r}"
