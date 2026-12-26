@@ -22,6 +22,13 @@ def false_success_rate(true_success: int, false_success: int) -> float | None:
     return false_success / denominator
 
 
+def mean_or_none(values: list[float | None]) -> float | None:
+    """Return a mean only when every observation is defined."""
+    if not values or any(value is None for value in values):
+        return None
+    return mean(values)
+
+
 def validate_seed(seed: dict[str, Any]) -> None:
     if not isinstance(seed, dict):
         raise ValueError("P10 seed must be an object.")
