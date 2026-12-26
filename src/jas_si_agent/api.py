@@ -1023,7 +1023,9 @@ def _require_api_key(
                 settings.database_url,
                 settings.api_key_pepper,
             )
-            authenticated = registry.authenticate(x_api_key)
+            authenticated, authentication_phase = registry.authenticate_with_diagnostics(
+                x_api_key
+            )
         except Exception:
             _log_security_event(
                 "authentication_registry_error",
@@ -1043,7 +1045,7 @@ def _require_api_key(
                 request,
                 event_store,
                 status_code=401,
-                reason_code="invalid_or_inactive_api_key",
+                reason_code=authentication_phase,
             )
             raise HTTPException(
                 status_code=401,
