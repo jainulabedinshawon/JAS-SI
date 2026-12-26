@@ -49,4 +49,3 @@ updates:
           - "patch"
     labels:
       - "dependencies"
-      - "github-actions"
