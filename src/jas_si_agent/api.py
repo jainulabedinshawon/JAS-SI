@@ -1024,10 +1024,12 @@ def _require_api_key(
                 settings.api_key_pepper,
             )
             diagnostic_auth = getattr(
-                registry, "authenticate_with_diagnostics", None
+                type(registry), "authenticate_with_diagnostics", None
             )
             if callable(diagnostic_auth):
-                authenticated, authentication_phase = diagnostic_auth(x_api_key)
+                authenticated, authentication_phase = diagnostic_auth(
+                    registry, x_api_key
+                )
             else:
                 # Compatibility for injected test doubles and older adapters.
                 authenticated = registry.authenticate(x_api_key)
