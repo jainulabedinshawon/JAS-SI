@@ -1835,6 +1835,30 @@ def _log_customer_api_key_failure(request: Request, phase: str, exc: Exception) 
         pass
 
 
+# Preview-only identity pin for the dedicated Neon staging branch.
+# This endpoint is unavailable outside Vercel Preview and never authorizes writes.
+_EXPECTED_STAGING_NEON_BRANCH_ID = "br-wandering-bonus-b32u1xg2"
+
+
+def _preview_database_branch_attestation(
+    runtime_branch: str,
+    issuance_branch: str,
+    expected_branch: str = _EXPECTED_STAGING_NEON_BRANCH_ID,
+) -> dict:
+    """Attest both live connections against the pinned Staging branch identity."""
+    expected_match = bool(expected_branch) and (
+        hmac.compare_digest(runtime_branch, expected_branch)
+        and hmac.compare_digest(issuance_branch, expected_branch)
+    )
+    return {
+        "expected_staging_database_branch_id": expected_branch,
+        "runtime_database_branch_id": runtime_branch,
+        "issuance_database_branch_id": issuance_branch,
+        "database_branch_match": hmac.compare_digest(runtime_branch, issuance_branch),
+        "expected_staging_branch_match": expected_match,
+    }
+
+
 @app.get(
     "/v1/customer/api-keys/diagnostics",
     dependencies=[Security(customer_session_auth)],
@@ -1854,13 +1878,13 @@ def customer_api_key_diagnostics(request: Request) -> dict:
         issuance = _get_customer_api_key_registry()
         runtime_branch = runtime.preview_neon_branch_id()
         issuance_branch = issuance.preview_neon_branch_id()
+        pepper_match = hmac.compare_digest(runtime._pepper, issuance._pepper)
     except Exception:
         raise HTTPException(status_code=503, detail="Preview database diagnostics are temporarily unavailable") from None
+    attestation = _preview_database_branch_attestation(runtime_branch, issuance_branch)
     return {
-        "runtime_database_branch_id": runtime_branch,
-        "issuance_database_branch_id": issuance_branch,
-        "database_branch_match": hmac.compare_digest(runtime_branch, issuance_branch),
-        "api_key_pepper_configuration_shared": True,
+        **attestation,
+        "api_key_pepper_configuration_shared": pepper_match,
         "api_key_pepper_configured": bool(settings.api_key_pepper),
     }
 
