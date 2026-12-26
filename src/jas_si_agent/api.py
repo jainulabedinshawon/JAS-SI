@@ -1023,9 +1023,18 @@ def _require_api_key(
                 settings.database_url,
                 settings.api_key_pepper,
             )
-            authenticated, authentication_phase = registry.authenticate_with_diagnostics(
-                x_api_key
+            diagnostic_auth = getattr(
+                registry, "authenticate_with_diagnostics", None
             )
+            if callable(diagnostic_auth):
+                authenticated, authentication_phase = diagnostic_auth(x_api_key)
+            else:
+                # Compatibility for injected test doubles and older adapters.
+                authenticated = registry.authenticate(x_api_key)
+                authentication_phase = (
+                    "digest_or_key_state_mismatch"
+                    if authenticated is None else "authenticated"
+                )
         except Exception:
             _log_security_event(
                 "authentication_registry_error",
