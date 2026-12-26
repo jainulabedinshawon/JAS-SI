@@ -1023,7 +1023,20 @@ def _require_api_key(
                 settings.database_url,
                 settings.api_key_pepper,
             )
-            authenticated = registry.authenticate(x_api_key)
+            diagnostic_auth = getattr(
+                type(registry), "authenticate_with_diagnostics", None
+            )
+            if callable(diagnostic_auth):
+                authenticated, authentication_phase = diagnostic_auth(
+                    registry, x_api_key
+                )
+            else:
+                # Compatibility for injected test doubles and older adapters.
+                authenticated = registry.authenticate(x_api_key)
+                authentication_phase = (
+                    "digest_or_key_state_mismatch"
+                    if authenticated is None else "authenticated"
+                )
         except Exception:
             _log_security_event(
                 "authentication_registry_error",
@@ -1043,7 +1056,7 @@ def _require_api_key(
                 request,
                 event_store,
                 status_code=401,
-                reason_code="invalid_or_inactive_api_key",
+                reason_code=authentication_phase,
             )
             raise HTTPException(
                 status_code=401,
