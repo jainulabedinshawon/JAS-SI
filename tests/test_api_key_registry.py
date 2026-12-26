@@ -71,6 +71,16 @@ class TestApiKeyPrimitives(unittest.TestCase):
                 with self.assertRaises(ApiKeyError):
                     parse_token(token)
 
+    def test_authentication_diagnostics_distinguish_malformed_token_without_database_access(self):
+        from jas_si_agent.api_key_registry import PostgresApiKeyRegistry
+
+        registry = PostgresApiKeyRegistry("postgresql://unused", b"p" * 32)
+        with patch("psycopg.connect") as connect:
+            authenticated, phase = registry.authenticate_with_diagnostics("not-a-valid-key")
+        self.assertIsNone(authenticated)
+        self.assertEqual(phase, "malformed_token")
+        connect.assert_not_called()
+
 
     def test_customer_key_connection_activates_runtime_role_only_for_customer_login(self):
         from jas_si_agent.api_key_registry import PostgresApiKeyRegistry
