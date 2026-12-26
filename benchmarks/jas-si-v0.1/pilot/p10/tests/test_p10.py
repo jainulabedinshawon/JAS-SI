@@ -8,7 +8,6 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
-from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
 RUNNER_PATH = HERE / "run_p10.py"
