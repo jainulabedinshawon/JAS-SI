@@ -1835,6 +1835,36 @@ def _log_customer_api_key_failure(request: Request, phase: str, exc: Exception) 
         pass
 
 
+@app.get(
+    "/v1/customer/api-keys/diagnostics",
+    dependencies=[Security(customer_session_auth)],
+)
+def customer_api_key_diagnostics(request: Request) -> dict:
+    """Compare live Neon branch identities without exposing connection secrets."""
+    _require_customer_session(request)
+    if (
+        settings.environment != "preview"
+        or os.getenv("VERCEL_ENV", "").strip().lower() != "preview"
+    ):
+        raise HTTPException(status_code=404, detail="Not found")
+    if not settings.database_url or not settings.customer_api_key_database_url or not settings.api_key_pepper:
+        raise HTTPException(status_code=503, detail="Preview database diagnostics are not configured")
+    try:
+        runtime = PostgresApiKeyRegistry(settings.database_url, settings.api_key_pepper)
+        issuance = _get_customer_api_key_registry()
+        runtime_branch = runtime.preview_neon_branch_id()
+        issuance_branch = issuance.preview_neon_branch_id()
+    except Exception:
+        raise HTTPException(status_code=503, detail="Preview database diagnostics are temporarily unavailable") from None
+    return {
+        "runtime_database_branch_id": runtime_branch,
+        "issuance_database_branch_id": issuance_branch,
+        "database_branch_match": hmac.compare_digest(runtime_branch, issuance_branch),
+        "api_key_pepper_configuration_shared": True,
+        "api_key_pepper_configured": bool(settings.api_key_pepper),
+    }
+
+
 @app.post(
     "/v1/customer/api-keys",
     status_code=201,
