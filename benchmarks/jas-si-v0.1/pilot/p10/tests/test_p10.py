@@ -2,7 +2,12 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
@@ -123,6 +128,34 @@ class P10HeldoutVFLTests(unittest.TestCase):
 
     def test_zero_denominator_is_undefined(self):
         self.assertIsNone(p10_runner.false_success_rate(0, 0))
+
+    def test_main_handles_zero_denominator_without_crashing(self):
+        fixture = json.loads(json.dumps(self.fixture))
+        fixture["seeds"][0]["baseline_true_success"] = 0
+        fixture["seeds"][0]["baseline_false_success"] = 0
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture_path = root / "fixture.json"
+            output_path = root / "result.json"
+            fixture_path.write_text(json.dumps(fixture), encoding="utf-8")
+            stdout = StringIO()
+
+            with (
+                patch.object(p10_runner, "FIXTURE", fixture_path),
+                patch.object(p10_runner, "RESULTS_DIR", root),
+                patch.object(p10_runner, "OUTPUT", output_path),
+                redirect_stdout(stdout),
+            ):
+                exit_code = p10_runner.main()
+
+            result = json.loads(output_path.read_text(encoding="utf-8"))
+
+        self.assertEqual(exit_code, 1)
+        self.assertIsNone(result["per_seed_results"][0]["baseline_false_success_rate"])
+        self.assertIsNone(result["mean_baseline_false_success_rate"])
+        self.assertFalse(result["fixture_practical_threshold_met"])
+        self.assertIn('"mean_baseline_false_success_rate": null', stdout.getvalue())
 
     def test_synthetic_fixture_delta_is_not_an_empirical_threshold(self):
         results = [
