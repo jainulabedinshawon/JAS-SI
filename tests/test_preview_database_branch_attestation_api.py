@@ -105,8 +105,30 @@ class PreviewDatabaseBranchAttestationRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.json()["database_branch_match"])
         self.assertTrue(response.json()["expected_staging_branch_match"])
+        self.assertNotIn("br-wandering-bonus-b32u1xg2", response.text)
+        self.assertEqual(response.headers["cache-control"], "private, no-store")
+        self.assertEqual(response.headers["pragma"], "no-cache")
         self.assertNotIn("pepper", response.text.lower())
         self.assertNotIn("dsn", response.text.lower())
+
+    def test_preview_wrong_branch_returns_false_without_disclosing_ids(self):
+        runtime = FakeRegistry("br-unexpected-runtime")
+        issuance = FakeRegistry("br-unexpected-issuance")
+        with (
+            patch.dict(os.environ, {"VERCEL_ENV": "preview"}),
+            patch.object(api, "PostgresApiKeyRegistry", return_value=runtime),
+            patch.object(api, "_get_customer_api_key_registry", return_value=issuance),
+        ):
+            response = self.client.get(
+                "/v1/customer/api-keys/diagnostics",
+                cookies={"jassi_customer_session": "test-customer-session"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.json()["database_branch_match"])
+        self.assertFalse(response.json()["expected_staging_branch_match"])
+        self.assertNotIn("br-unexpected-runtime", response.text)
+        self.assertNotIn("br-unexpected-issuance", response.text)
+        self.assertEqual(response.headers["cache-control"], "private, no-store")
 
     def test_preview_probe_failure_is_sanitized(self):
         with (
