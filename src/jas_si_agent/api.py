@@ -1023,9 +1023,13 @@ def _require_api_key(
                 settings.database_url,
                 settings.api_key_pepper,
             )
-            if isinstance(registry, PostgresApiKeyRegistry):
+            registry_type = type(registry)
+            if (
+                registry_type.__module__ == "jas_si_agent.api_key_registry"
+                and registry_type.__name__ == "PostgresApiKeyRegistry"
+            ):
                 authenticated, authentication_phase = (
-                    PostgresApiKeyRegistry.authenticate_with_diagnostics(
+                    registry_type.authenticate_with_diagnostics(
                         registry, x_api_key
                     )
                 )
