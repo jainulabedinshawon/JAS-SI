@@ -1834,8 +1834,8 @@ def _preview_database_branch_attestation(
     "/v1/customer/api-keys/diagnostics",
     dependencies=[Security(customer_session_auth)],
 )
-def customer_api_key_diagnostics(request: Request) -> dict:
-    """Compare live Neon branch identities without exposing connection secrets."""
+def customer_api_key_diagnostics(request: Request, response: Response) -> dict:
+    """Compare live Neon branch identities without disclosing infrastructure identifiers."""
     _require_customer_session(request)
     if (
         settings.environment != "preview"
@@ -1852,8 +1852,13 @@ def customer_api_key_diagnostics(request: Request) -> dict:
     except Exception:
         raise HTTPException(status_code=503, detail="Preview database diagnostics are temporarily unavailable") from None
     attestation = _preview_database_branch_attestation(runtime_branch, issuance_branch)
+    # Authenticated customers need only the pass/fail result; branch identifiers
+    # are internal infrastructure metadata and must not be disclosed or cached.
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Pragma"] = "no-cache"
     return {
-        **attestation,
+        "database_branch_match": attestation["database_branch_match"],
+        "expected_staging_branch_match": attestation["expected_staging_branch_match"],
     }
 
 
