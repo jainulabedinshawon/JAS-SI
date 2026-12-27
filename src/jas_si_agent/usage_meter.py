@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from typing import Any
 
@@ -54,6 +55,7 @@ class PostgresUsageMeter:
         self, *, api_key_id: str, candidate_digest: bytes, required_scope: str,
         request_id: str, idempotency_key: str, operation: str,
         request_fingerprint: str, monthly_limit: int, units: int = 1,
+        connection=None,
     ) -> dict[str, Any]:
         """Reserve usage through a DB routine that validates the bearer key and derives tenant."""
         try:
@@ -78,7 +80,11 @@ class PostgresUsageMeter:
             raise ValueError("A server-generated request ID is required")
         try:
             import psycopg
-            with psycopg.connect(self._dsn) as conn, conn.cursor() as cur:
+            connection_context = (
+                psycopg.connect(self._dsn) if connection is None
+                else nullcontext(connection)
+            )
+            with connection_context as conn, conn.cursor() as cur:
                 cur.execute(
                     """SELECT event_id,operation,units,occurred_at,replayed,
                               monthly_limit,used_units,remaining_units,period_start,resets_at
