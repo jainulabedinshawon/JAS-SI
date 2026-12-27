@@ -130,6 +130,21 @@ class PreviewDatabaseBranchAttestationRouteTests(unittest.TestCase):
         self.assertNotIn("br-unexpected-issuance", response.text)
         self.assertEqual(response.headers["cache-control"], "private, no-store")
 
+    def test_preview_missing_database_configuration_fails_closed(self):
+        with (
+            patch.dict(os.environ, {"VERCEL_ENV": "preview"}),
+            patch.object(api, "settings", replace(api.settings, database_url=None)),
+        ):
+            response = self.client.get(
+                "/v1/customer/api-keys/diagnostics",
+                cookies={"jassi_customer_session": "test-customer-session"},
+            )
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            response.json()["detail"],
+            "Preview database diagnostics are not configured",
+        )
+
     def test_preview_probe_failure_is_sanitized(self):
         with (
             patch.dict(os.environ, {"VERCEL_ENV": "preview"}),
