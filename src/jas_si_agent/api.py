@@ -1023,12 +1023,11 @@ def _require_api_key(
                 settings.database_url,
                 settings.api_key_pepper,
             )
-            diagnostic_auth = getattr(
-                type(registry), "authenticate_with_diagnostics", None
-            )
-            if callable(diagnostic_auth):
-                authenticated, authentication_phase = diagnostic_auth(
-                    registry, x_api_key
+            if isinstance(registry, PostgresApiKeyRegistry):
+                authenticated, authentication_phase = (
+                    PostgresApiKeyRegistry.authenticate_with_diagnostics(
+                        registry, x_api_key
+                    )
                 )
             else:
                 # Compatibility for injected test doubles and older adapters.
@@ -2222,6 +2221,9 @@ def submit_agent_task(
         raise HTTPException(status_code=409, detail="Idempotency key conflicts with a different task") from None
     except (AgentTaskStoreError, ValueError):
         raise HTTPException(status_code=503, detail="Agent task could not be persisted") from None
+
+    if submission.usage_event is not None:
+        request.state.usage_event = submission.usage_event
 
     if not _log_security_event(
         "agent_task_submitted",
