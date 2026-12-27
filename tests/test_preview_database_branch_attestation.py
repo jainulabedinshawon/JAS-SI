@@ -1,4 +1,4 @@
-"""Tests for preview database identity pinning and pepper parity attestation."""
+"""Tests for preview database identity pinning."""
 import unittest
 
 from jas_si_agent.api import (
