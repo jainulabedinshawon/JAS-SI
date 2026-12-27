@@ -1878,14 +1878,11 @@ def customer_api_key_diagnostics(request: Request) -> dict:
         issuance = _get_customer_api_key_registry()
         runtime_branch = runtime.preview_neon_branch_id()
         issuance_branch = issuance.preview_neon_branch_id()
-        pepper_match = hmac.compare_digest(runtime._pepper, issuance._pepper)
     except Exception:
         raise HTTPException(status_code=503, detail="Preview database diagnostics are temporarily unavailable") from None
     attestation = _preview_database_branch_attestation(runtime_branch, issuance_branch)
     return {
         **attestation,
-        "api_key_pepper_configuration_shared": pepper_match,
-        "api_key_pepper_configured": bool(settings.api_key_pepper),
     }
 
 
