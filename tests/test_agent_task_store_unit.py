@@ -54,6 +54,121 @@ class TestAgentTaskStoreValidation(unittest.TestCase):
             with self.subTest(payload=payload), self.assertRaises(ValueError):
                 self.store._validate_request(**{**self.valid(), "input_payload": payload})
 
+    def test_metering_and_task_create_share_one_database_transaction(self):
+        from datetime import datetime, timezone
+
+        connection_state = {"entered": False, "exited": None, "cursor_calls": []}
+        now = datetime.now(timezone.utc)
+
+        class FakeCursor:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, query, params):
+                connection_state["cursor_calls"].append(query)
+            def fetchone(self):
+                return (
+                    uuid.uuid4(), "queued", True, "research",
+                    {"question": "evidence"}, None, None, 0, 3, now, now, None,
+                )
+
+        class FakeConnection:
+            def __enter__(self):
+                connection_state["entered"] = True
+                return self
+            def __exit__(self, exc_type, exc, traceback):
+                connection_state["exited"] = exc_type
+                return False
+            def cursor(self): return FakeCursor()
+
+        connection = FakeConnection()
+        psycopg = ModuleType("psycopg")
+        psycopg.connect = lambda dsn: connection
+        psycopg_types = ModuleType("psycopg.types")
+        psycopg_json = ModuleType("psycopg.types.json")
+        psycopg_json.Jsonb = lambda value: value
+        meter_calls = []
+
+        class FakeMeter:
+            def record_authenticated(self, **kwargs):
+                meter_calls.append(kwargs)
+                return {"event_id": "usage-1", "replayed": False}
+
+        with patch.dict(sys.modules, {
+            "psycopg": psycopg,
+            "psycopg.types": psycopg_types,
+            "psycopg.types.json": psycopg_json,
+        }):
+            result = self.store.create(
+                api_key_id=uuid.uuid4(),
+                candidate_digest=b"x" * 32,
+                usage_meter=FakeMeter(),
+                usage_request_id="request-1",
+                usage_request_fingerprint="a" * 64,
+                **self.valid(),
+            )
+
+        self.assertTrue(connection_state["entered"])
+        self.assertIsNone(connection_state["exited"])
+        self.assertEqual(len(meter_calls), 1)
+        self.assertIs(meter_calls[0]["connection"], connection)
+        self.assertEqual(meter_calls[0]["idempotency_key"], "request-1")
+        self.assertEqual(meter_calls[0]["operation"], "agent.task.submit")
+        self.assertEqual(result.usage_event["event_id"], "usage-1")
+
+    def test_task_create_failure_rolls_back_usage_reservation_transaction(self):
+        class FakeDatabaseError(Exception):
+            sqlstate = "55000"
+
+            def __init__(self):
+                super().__init__("gate rejected")
+
+        connection_state = {"exited": None}
+
+        class FakeCursor:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, query, params): raise FakeDatabaseError()
+            def fetchone(self): return None
+
+        class FakeConnection:
+            def __enter__(self): return self
+            def __exit__(self, exc_type, exc, traceback):
+                connection_state["exited"] = exc_type
+                return False
+            def cursor(self): return FakeCursor()
+
+        connection = FakeConnection()
+        psycopg = ModuleType("psycopg")
+        psycopg.connect = lambda dsn: connection
+        psycopg_types = ModuleType("psycopg.types")
+        psycopg_json = ModuleType("psycopg.types.json")
+        psycopg_json.Jsonb = lambda value: value
+
+        class FakeMeter:
+            def record_authenticated(self, **kwargs):
+                self.connection = kwargs["connection"]
+                return {"event_id": "rolled-back"}
+
+        meter = FakeMeter()
+        with patch.dict(sys.modules, {
+            "psycopg": psycopg,
+            "psycopg.types": psycopg_types,
+            "psycopg.types.json": psycopg_json,
+        }):
+            with self.assertRaises(AgentTaskStoreError):
+                self.store.create(
+                    api_key_id=uuid.uuid4(),
+                    candidate_digest=b"x" * 32,
+                    usage_meter=meter,
+                    usage_request_id="request-1",
+                    usage_request_fingerprint="a" * 64,
+                    **self.valid(),
+                )
+
+        self.assertIs(meter.connection, connection)
+        self.assertIsNotNone(connection_state["exited"])
+        self.assertEqual(connection_state["exited"].__name__, "FakeDatabaseError")
+
     def test_create_logs_only_exception_type_and_sqlstate(self):
         class FakeDatabaseError(Exception):
             sqlstate = "42501"
