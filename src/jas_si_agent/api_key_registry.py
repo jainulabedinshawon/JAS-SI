@@ -962,12 +962,14 @@ class PostgresApiKeyRegistry:
         except Exception as exc:
             raise ApiKeyError("Customer API key revocation failed") from exc
 
-    def authenticate(self, token: str) -> AuthenticatedApiKey | None:
-        """Authenticate through the database-owned boundary; never read key digests directly."""
+    def authenticate_with_diagnostics(
+        self, token: str
+    ) -> tuple[AuthenticatedApiKey | None, str]:
+        """Authenticate without exposing token material; return a fixed failure phase."""
         try:
             key_id, secret = parse_token(token)
         except ApiKeyError:
-            return None
+            return None, "malformed_token"
 
         import psycopg
 
@@ -982,16 +984,21 @@ class PostgresApiKeyRegistry:
                     )
                     row = cursor.fetchone()
             if row is None:
-                return None
+                return None, "digest_or_key_state_mismatch"
             return AuthenticatedApiKey(
                 key_id=row[0],
                 tenant_id=row[1],
                 tenant_name=row[2],
                 scopes=frozenset(row[3]),
                 candidate_digest=candidate_digest,
-            )
+            ), "authenticated"
         except Exception as exc:
             raise ApiKeyError("API key authentication boundary is unavailable") from exc
+
+    def authenticate(self, token: str) -> AuthenticatedApiKey | None:
+        """Backward-compatible authentication API; never read key digests directly."""
+        authenticated, _ = self.authenticate_with_diagnostics(token)
+        return authenticated
 
 
     def list_tenant_keys(

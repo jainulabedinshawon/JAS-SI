@@ -86,7 +86,21 @@ class FakeTaskStore:
 
     def create(self, **kwargs):
         self.created.append(kwargs)
-        return AgentTaskSubmission(self.task, True)
+        usage_meter = kwargs.get("usage_meter")
+        usage_event = None
+        if usage_meter is not None:
+            usage_event = usage_meter.record_authenticated(
+                api_key_id=kwargs["api_key_id"],
+                candidate_digest=kwargs["candidate_digest"],
+                required_scope="agent:tasks:write",
+                request_id=kwargs["usage_request_id"],
+                idempotency_key=kwargs["idempotency_key"],
+                operation="agent.task.submit",
+                request_fingerprint=kwargs["usage_request_fingerprint"],
+                monthly_limit=kwargs["usage_monthly_limit"],
+                connection=object(),
+            )
+        return AgentTaskSubmission(self.task, True, usage_event)
 
     def get(self, **kwargs):
         return self.task if kwargs["task_id"] == self.task.task_id else None
@@ -212,7 +226,6 @@ class TestAgentTaskAPI(TestCase):
             request.state.api_key_candidate_digest = b"x" * 32
             request.state.api_key_scopes = ["agent:tasks:read", "agent:tasks:write"]
             request.state.api_key_required_scope = "agent:tasks:write"
-            api._record_usage_for_authenticated_tenant(request)
 
         api.app.dependency_overrides[api._require_api_key] = authenticate
         self.client = TestClient(api.app)
@@ -299,7 +312,10 @@ class TestAgentTaskAPI(TestCase):
         self.assertEqual(self.meter.records[0]["operation"], "agent.task.submit")
         self.assertEqual(self.meter.records[0]["required_scope"], "agent:tasks:write")
         self.assertEqual(self.meter.records[0]["idempotency_key"], "customer-task-001")
+        self.assertEqual(self.meter.records[0]["operation"], "agent.task.submit")
+        self.assertIn("connection", self.meter.records[0])
         self.assertEqual(self.store.created[0]["idempotency_key"], "customer-task-001")
+        self.assertEqual(self.store.created[0]["usage_meter"], self.meter)
         self.assertEqual(self.events.events[-1]["event_type"], "agent_task_submitted")
 
     def test_task_submission_is_rejected_when_worker_host_is_not_ready(self):
