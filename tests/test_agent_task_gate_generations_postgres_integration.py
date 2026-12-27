@@ -189,6 +189,74 @@ class AgentGateGenerationPostgresTests(unittest.TestCase):
             self.assertEqual(cur.fetchone(), (3, True))
 
 
+    def test_expired_open_generation_is_closed_before_new_generation(self):
+        commit_sha = "b" * 40
+        path = "docs/operations/staging-agent-batch-diagnostics.md"
+        with self.conn.cursor() as cur:
+            api_key_id = self._seed_eligible_api_key(cur)
+            cur.execute("SET ROLE jas_si_agent_task_owner")
+            cur.execute(
+                """
+                INSERT INTO public.jas_si_agent_one_time_gate (
+                    state,expires_at,allowed_task_type,allowed_repository,
+                    allowed_commit_sha,allowed_api_key_id,allowed_path
+                ) VALUES (
+                    'open',clock_timestamp()-interval '1 minute',
+                    'github.read_repository','jainulabedinshawon/JAS-SI',
+                    %s,%s,%s
+                ) RETURNING gate_id
+                """,
+                (commit_sha, api_key_id, path),
+            )
+            expired_gate_id = cur.fetchone()[0]
+            cur.execute("RESET ROLE")
+            cur.execute(
+                "SELECT public.jas_si_agent_one_time_gate_open(%s,%s,%s,5)",
+                (api_key_id, commit_sha, path),
+            )
+            self.assertIs(cur.fetchone()[0], True)
+            cur.execute(
+                """
+                SELECT gate_id,state,closed_at
+                  FROM public.jas_si_agent_one_time_gate
+                 ORDER BY gate_id
+                """
+            )
+            rows = cur.fetchall()
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(rows[0][0], expired_gate_id)
+            self.assertEqual(rows[0][1], "closed")
+            self.assertIsNotNone(rows[0][2])
+            self.assertEqual(rows[1][1], "open")
+            self.assertGreater(rows[1][0], expired_gate_id)
+
+    def test_unexpired_open_generation_is_not_auto_closed(self):
+        commit_sha = "c" * 40
+        path = "docs/operations/staging-agent-batch-diagnostics.md"
+        with self.conn.cursor() as cur:
+            api_key_id = self._seed_eligible_api_key(cur)
+            cur.execute("SET ROLE jas_si_agent_task_owner")
+            cur.execute(
+                """
+                INSERT INTO public.jas_si_agent_one_time_gate (
+                    state,expires_at,allowed_task_type,allowed_repository,
+                    allowed_commit_sha,allowed_api_key_id,allowed_path
+                ) VALUES (
+                    'open',clock_timestamp()+interval '5 minutes',
+                    'github.read_repository','jainulabedinshawon/JAS-SI',
+                    %s,%s,%s
+                )
+                """,
+                (commit_sha, api_key_id, path),
+            )
+            with self.assertRaises(psycopg.Error) as blocked:
+                cur.execute(
+                    "SELECT public.jas_si_agent_one_time_gate_open(%s,%s,%s,5)",
+                    (api_key_id, commit_sha, path),
+                )
+            self.assertEqual(blocked.exception.sqlstate, "55000")
+            self.conn.rollback()
+
     def test_gate_opener_requires_active_unexpired_task_write_key(self):
         with self.conn.cursor() as cur:
             cur.execute(
