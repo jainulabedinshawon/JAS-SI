@@ -57,6 +57,7 @@ class AgentTask:
 class AgentTaskSubmission:
     task: AgentTask
     created: bool
+    usage_event: dict[str, Any] | None = None
 
 
 class PostgresAgentTaskStore:
@@ -263,6 +264,7 @@ class PostgresAgentTaskStore:
             import psycopg
             from psycopg.types.json import Jsonb
 
+            usage_event = None
             with psycopg.connect(self._dsn) as connection:
                 if usage_meter is not None:
                     if not usage_request_id or not usage_request_fingerprint:
@@ -301,7 +303,7 @@ class PostgresAgentTaskStore:
                         attempt_count=row[7], max_attempts=row[8], created_at=row[9],
                         updated_at=row[10], completed_at=row[11],
                     )
-            return AgentTaskSubmission(task, bool(row[2]))
+            return AgentTaskSubmission(task, bool(row[2]), usage_event)
         except AgentTaskStoreError:
             raise
         except Exception as exc:
