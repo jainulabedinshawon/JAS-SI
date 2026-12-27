@@ -59,6 +59,16 @@ class PreviewDatabaseBranchAttestationRouteTests(unittest.TestCase):
         self.identity_patch.start()
         self.addCleanup(self.identity_patch.stop)
 
+        class FakeSharedLimiter:
+            def check(self, client_ip, *, limit, window_seconds):
+                return True, max(0, limit - 1), 0
+
+        self.rate_limiter_patch = patch.object(
+            api, "_get_api_rate_limiter", return_value=FakeSharedLimiter()
+        )
+        self.rate_limiter_patch.start()
+        self.addCleanup(self.rate_limiter_patch.stop)
+
         self.client = TestClient(
             api.app,
             headers={"X-Vercel-Forwarded-For": "203.0.113.25"},
