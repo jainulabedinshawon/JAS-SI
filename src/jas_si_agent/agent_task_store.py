@@ -238,6 +238,10 @@ class PostgresAgentTaskStore:
         task_type: str,
         input_payload: Mapping[str, Any],
         max_attempts: int = 3,
+        usage_meter=None,
+        usage_request_id: str | None = None,
+        usage_request_fingerprint: str | None = None,
+        usage_monthly_limit: int = 100,
     ) -> AgentTaskSubmission:
         if not isinstance(api_key_id, uuid.UUID):
             raise ValueError("api_key_id must be a UUID")
@@ -259,12 +263,27 @@ class PostgresAgentTaskStore:
             import psycopg
             from psycopg.types.json import Jsonb
 
-            with psycopg.connect(self._dsn) as connection, connection.cursor() as cursor:
-                create_routine = (
+            with psycopg.connect(self._dsn) as connection:
+                if usage_meter is not None:
+                    if not usage_request_id or not usage_request_fingerprint:
+                        raise ValueError("Atomic task metering requires request identity")
+                    usage_event = usage_meter.record_authenticated(
+                        api_key_id=str(api_key_id),
+                        candidate_digest=candidate_digest,
+                        required_scope="agent:tasks:write",
+                        request_id=usage_request_id,
+                        idempotency_key=idempotency_key,
+                        operation="agent.task.submit",
+                        request_fingerprint=usage_request_fingerprint,
+                        monthly_limit=usage_monthly_limit,
+                        connection=connection,
+                    )
+                with connection.cursor() as cursor:
+                    create_routine = (
                     "jas_si_agent_task_create_with_one_time_gate"
                     if self._one_time_gate else "jas_si_agent_task_create"
                 )
-                cursor.execute(
+                    cursor.execute(
                     f"""SELECT task_id,status,created,task_type,input_payload,
                                result_payload,error_code,attempt_count,max_attempts,
                                created_at,updated_at,completed_at
@@ -272,20 +291,24 @@ class PostgresAgentTaskStore:
                           %s,%s,%s,%s,%s,%s,%s,%s)""",
                     (task_id, api_key_id, candidate_digest, idempotency_key,
                      request_hash, task_type.strip(), Jsonb(payload), max_attempts),
-                )
-                row = cursor.fetchone()
-                if row is None:
-                    raise AgentTaskStoreError("Task creation returned no durable record")
-                task = AgentTask(
-                    task_id=row[0], status=row[1], task_type=row[3],
-                    input_payload=row[4], result_payload=row[5], error_code=row[6],
-                    attempt_count=row[7], max_attempts=row[8], created_at=row[9],
-                    updated_at=row[10], completed_at=row[11],
-                )
+                    )
+                    row = cursor.fetchone()
+                    if row is None:
+                        raise AgentTaskStoreError("Task creation returned no durable record")
+                    task = AgentTask(
+                        task_id=row[0], status=row[1], task_type=row[3],
+                        input_payload=row[4], result_payload=row[5], error_code=row[6],
+                        attempt_count=row[7], max_attempts=row[8], created_at=row[9],
+                        updated_at=row[10], completed_at=row[11],
+                    )
             return AgentTaskSubmission(task, bool(row[2]))
         except AgentTaskStoreError:
             raise
         except Exception as exc:
+            if usage_meter is not None:
+                from jas_si_agent.usage_meter import UsageMeterError, UsageQuotaExceeded
+                if isinstance(exc, (UsageMeterError, UsageQuotaExceeded, ValueError)):
+                    raise
             # Emit only non-sensitive failure metadata; never log DSNs, API-key
             # material, request payloads, or database exception messages.
             # Classify only fixed, database-owned messages. Never emit the
