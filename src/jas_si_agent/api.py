@@ -68,7 +68,7 @@ from jas_si_agent.api_key_registry import (
     ApiKeyError,
     PostgresApiKeyRegistry,
 )
-from jas_si_agent.usage_meter import PostgresUsageMeter, UsageQuotaExceeded
+from jas_si_agent.usage_meter import PostgresUsageMeter, UsageQuotaExceeded, UsageMeterError
 from jas_si_agent.agent_task_store import (
     AgentTaskAuditIntegrityError,
     AgentTaskIdempotencyConflict,
@@ -1109,7 +1109,14 @@ def _require_api_key(
                 status_code=503,
                 detail="Agent task execution is not currently available",
             )
-        _record_usage_for_authenticated_tenant(request)
+        # Task submission reserves quota inside the same PostgreSQL
+        # transaction that creates the gated task. Other API operations keep
+        # the existing dependency-level reservation path.
+        if not (
+            request.url.path == "/v1/agent/tasks"
+            and request.method == "POST"
+        ):
+            _record_usage_for_authenticated_tenant(request)
         return
 
     configured_key = settings.api_key
@@ -2173,6 +2180,13 @@ def submit_agent_task(
     _validate_agent_task_input(payload)
     api_key_id, candidate_digest = _agent_task_api_key_context(request)
     store = _get_agent_task_store(request)
+    usage_meter = getattr(request.app.state, "usage_meter", None)
+    request_fingerprint = getattr(request.state, "request_fingerprint", None)
+    if usage_meter is None or not request_fingerprint:
+        raise HTTPException(
+            status_code=503,
+            detail="Usage quota service is not ready; task submission denied",
+        )
     try:
         submission = store.create(
             api_key_id=api_key_id,
@@ -2181,7 +2195,29 @@ def submit_agent_task(
             task_type=payload.task_type,
             input_payload=payload.input_payload,
             max_attempts=payload.max_attempts,
+            usage_meter=usage_meter,
+            usage_request_id=request.state.request_id,
+            usage_request_fingerprint=request_fingerprint,
+            usage_monthly_limit=get_free_monthly_units(),
         )
+    except UsageQuotaExceeded as exc:
+        retry_after = max(1, int((exc.resets_at - datetime.now(timezone.utc)).total_seconds() + 0.999))
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "code": "monthly_quota_exceeded",
+                "message": "The Free monthly API quota has been exhausted",
+                "monthly_limit": exc.monthly_limit,
+                "used_units": exc.used_units,
+                "resets_at": exc.resets_at.isoformat(),
+            },
+            headers={"Retry-After": str(retry_after)},
+        ) from None
+    except UsageMeterError:
+        raise HTTPException(
+            status_code=503,
+            detail="Usage quota could not be durably recorded; task submission denied",
+        ) from None
     except AgentTaskIdempotencyConflict:
         raise HTTPException(status_code=409, detail="Idempotency key conflicts with a different task") from None
     except (AgentTaskStoreError, ValueError):
