@@ -1,3 +1,46 @@
+<div align="center">
+
+# 🧭 JAS-SI Product Positioning & Readiness
+
+**Evidence-based product strategy · Scope clarity · Launch gates**
+
+![Product](https://img.shields.io/badge/PRODUCT-EVIDENCE%20ASSURANCE-3949AB?style=for-the-badge)
+![Launch](https://img.shields.io/badge/PAID%20LAUNCH-BLOCKED-B45309?style=for-the-badge)
+![Benchmark](https://img.shields.io/badge/BENCHMARK-NOT%20FROZEN-D97706?style=for-the-badge)
+
+</div>
+
+> [!IMPORTANT]
+> This is a strategy and readiness assessment, not a certification, benchmark result, or claim of production readiness. The detailed assessment below is a dated historical baseline; use the current evidence snapshot here for present-day status.
+
+## Current evidence snapshot — 2026-12-28
+
+| Area | Current status |
+|---|---|
+| Preview runtime / issuance DB branch identity | **VERIFIED** — expected Staging branch |
+| API-key pepper/digest parity | **NOT VERIFIED** |
+| Usage metering and task submission | **BLOCKED** — persistence failure investigation open |
+| Customer Portal end-to-end | **NOT VERIFIED** |
+| Worker and independent verifier runtime | **NOT VERIFIED** |
+| First real Staging task lifecycle | **NOT VERIFIED** |
+| Benchmark v0.1 freeze / 240-run evidence | **NOT VERIFIED** |
+| Payment ledger / paid entitlement | **NOT IMPLEMENTED / NOT VERIFIED** |
+| Public paid launch | **BLOCKED** |
+
+### Product promise and honest boundary
+
+JAS-SI's intended position remains an authorization, evidence-integrity, and outcome-assurance layer for engineering agents. The current evidence does not justify marketing it as a generally autonomous agent platform or claiming independently verified task completion. Authorization decisions, Git blob integrity, deployment readiness, and agent-reported success are distinct from a completed independently verified lifecycle.
+
+### Next launch-critical proof
+
+1. Resolve and independently verify Staging usage-metering persistence and task submission.
+2. Complete one bounded real Staging task through Worker, independent Verifier, and durable evidence.
+3. Verify Customer Portal onboarding, API-key lifecycle, tenant isolation, and customer usage visibility.
+4. Deploy and health-check the required runtime components without introducing paid infrastructure.
+5. Freeze and execute the benchmark only when its protocol, ground truth, and reproducibility gates are satisfied.
+
+---
+
 # JAS-SI Product Positioning and Evidence-Based Readiness Assessment v0.1
 
 **Status:** Product strategy proposal; not a certification, benchmark result, or claim of production readiness.  
