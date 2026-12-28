@@ -1,3 +1,35 @@
+<div align="center">
+
+# 🧑‍💻 JAS-SI Private Pilot Onboarding
+
+**Internal operator runbook · Controlled pilot access · Evidence-first safeguards**
+
+![Access](https://img.shields.io/badge/ACCESS-INTERNAL%20ONLY-3949AB?style=for-the-badge)
+![Pilot](https://img.shields.io/badge/PILOT-NOT%20OPEN-D97706?style=for-the-badge)
+![Runtime](https://img.shields.io/badge/TASK%20LIFECYCLE-NOT%20VERIFIED-B45309?style=for-the-badge)
+
+</div>
+
+> [!CAUTION]
+> **HOLD — do not use the legacy provisioning and smoke-test sequence below to onboard an external customer.** The examples are historical and their scope names/API paths must be reconciled against the current customer API contract before use. Do not create, rotate, or distribute an API key as part of this documentation update.
+
+## Current gate — 2026-12-28
+
+| Gate | Evidence-based status |
+|---|---|
+| Preview runtime + key-issuance DB branch identity | **VERIFIED** — both resolve to the expected Neon Staging branch |
+| API-key pepper/digest parity | **NOT VERIFIED** |
+| Customer portal end-to-end journey | **NOT VERIFIED** |
+| Usage metering / task submission | **BLOCKED** — prior metering persistence failure remains unresolved |
+| Worker → independent verifier → evidence lifecycle | **NOT VERIFIED** |
+| External pilot authorization | **CLOSED** |
+
+The branch attestation proves database branch identity only. It does not prove credential parity, successful metering, task processing, independent verification, or Production readiness.
+
+**Re-enable this runbook only after** the current OpenAPI contract, customer authentication/key lifecycle, usage metering, tenant isolation, operational support, and a real Staging task lifecycle have been independently verified. Preserve the original historical instructions below for audit traceability; do not treat them as current executable instructions.
+
+---
+
 # JAS-SI Private Pilot API Onboarding (Draft)
 
 Status (2026-11-23): internal operator runbook, not a public signup flow. The tenant-scoped key registry and API-key authentication are implemented in `main`; PR #71's tenant-suspension lock-boundary fix has been merged (commit `48de32fe30c04e92dcbb537d3715006e355d290b`). PR #72 was closed without merge; its audit-writer boundary work is carried forward in PR #73, which remains a draft and requires review/integration. The subsequent database/runtime security stack is also pending. Live Neon staging still has no `public.schema_migrations` ledger and contains zero agent task/evidence rows; production still lacks the agent task/evidence tables. Render has no provisioned runtime services. Do not issue an external pilot key until the current migration chain, least-privilege database identities, runtime configuration, and customer journey pass independent staging verification.
