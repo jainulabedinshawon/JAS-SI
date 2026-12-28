@@ -1,15 +1,18 @@
 
 <div align="center">
 
+<img src="https://img.shields.io/badge/JAS--SI-REALITY--BASED%20INTELLIGENCE-172554?style=for-the-badge&labelColor=0F172A" alt="JAS-SI Reality-Based Intelligence" />
+
 # 🔬 JAS-SI
 ### JAS Intelligence — Reality-Based Intelligence Architecture
 
 **Authorization-Gated Action · Independent Verification · Corrigibility · Verified-Failure Learning**
 
-[![Research Status](https://img.shields.io/badge/Research-Active-blue?style=for-the-badge)](https://github.com/jainulabedinshawon/JAS-SI)
-[![Master Baseline](https://img.shields.io/badge/Baseline-JAS--SI%201.0-2ea44f?style=for-the-badge)](https://github.com/jainulabedinshawon/JAS-SI)
-[![Protocol](https://img.shields.io/badge/Protocol-v2.2%20FINAL%2FFROZEN-purple?style=for-the-badge)](https://github.com/jainulabedinshawon/JAS-SI/blob/main/docs/master-protocol/JAS-SI-MASTER-RESEARCH-ENGINEERING-WORKFLOW-v2.2.md)
-[![Benchmark](https://img.shields.io/badge/Benchmark-v0.1%20NOT%20FROZEN-orange?style=for-the-badge)](https://github.com/jainulabedinshawon/JAS-SI)
+[![Research](https://img.shields.io/badge/RESEARCH-ACTIVE-536DFE?style=for-the-badge&logo=academia&logoColor=white)](https://github.com/jainulabedinshawon/JAS-SI)
+[![Baseline](https://img.shields.io/badge/BASELINE-JAS--SI%201.0-00897B?style=for-the-badge)](https://github.com/jainulabedinshawon/JAS-SI)
+[![Protocol](https://img.shields.io/badge/PROTOCOL-v2.2%20FROZEN-7E57C2?style=for-the-badge)](https://github.com/jainulabedinshawon/JAS-SI/blob/main/docs/master-protocol/JAS-SI-MASTER-RESEARCH-ENGINEERING-WORKFLOW-v2.2.md)
+[![Benchmark](https://img.shields.io/badge/BENCHMARK-v0.1%20IN%20DEVELOPMENT-F9A825?style=for-the-badge)](https://github.com/jainulabedinshawon/JAS-SI)
+[![Core Release](https://img.shields.io/badge/CORE%20RELEASE-v0.1.0-3949AB?style=for-the-badge)](https://github.com/jainulabedinshawon/JAS-SI/releases/tag/v0.1.0)
 
 *A research and engineering project investigating how AI systems can distinguish reported success from independently verified reality.*
 
@@ -690,6 +693,13 @@ Publication status must be described accurately. A draft, preprint, repository d
 10. **Changes to frozen definitions require documented governance.**
 
 ## 31. 📍 Current Status
+
+<div align="center">
+
+| <img src="https://img.shields.io/badge/STAGING%20DB%20BRANCH-VERIFIED-00897B?style=flat-square" alt="Staging database branch verified" /> | <img src="https://img.shields.io/badge/TASK%20LIFECYCLE-NOT%20VERIFIED-D97706?style=flat-square" alt="Task lifecycle not verified" /> | <img src="https://img.shields.io/badge/BENCHMARK-NOT%20FROZEN-D97706?style=flat-square" alt="Benchmark not frozen" /> |
+|:---:|:---:|:---:|
+
+</div>
 
 **Operational status snapshot — 2026-12-28:** The Preview-only customer diagnostics endpoint has confirmed that both the runtime database and customer key-issuance database resolve to the expected Neon Staging branch. This attests database branch identity only; it does not verify API-key pepper parity, task metering, task persistence, worker execution, independent verification, or production readiness. The first real Staging task lifecycle remains **NOT VERIFIED**. Task submission remains blocked pending diagnosis of the previously observed usage-metering failure. No Production readiness claim is made here.
 
