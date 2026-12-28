@@ -1,6 +1,19 @@
-# JAS-SI API Developer Quickstart
+<div align="center">
 
-This guide documents the API contract currently implemented on the customer-onboarding branch. It is not evidence that a production deployment, customer database, or customer API-key self-service has been enabled.
+# 🚀 JAS-SI API Developer Quickstart
+
+**A careful, scope-aware path from first request to API integration**
+
+![API](https://img.shields.io/badge/API-v1-3949AB?style=for-the-badge)
+![Authentication](https://img.shields.io/badge/AUTH-X--API--Key-00897B?style=for-the-badge)
+![Billing](https://img.shields.io/badge/PAID%20BILLING-NOT%20CONNECTED-D97706?style=for-the-badge)
+
+</div>
+
+> **Read first:** This guide documents the API contract currently implemented on the customer-onboarding branch. It is not evidence that a production deployment, customer database, or customer API-key self-service has been enabled. Confirm the target environment before sending credentials or customer data.
+
+---
+
 
 ## 1. Choose an environment
 

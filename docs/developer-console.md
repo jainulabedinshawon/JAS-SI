@@ -1,6 +1,19 @@
-# JAS-SI Developer Console
+<div align="center">
 
-The root route serves a static, responsive developer landing page. The page reads the public health endpoint at runtime and links to the generated OpenAPI/Swagger documentation.
+# 🧭 JAS-SI Developer Console
+
+**Public developer landing page · API discovery · Safe product boundaries**
+
+![Console](https://img.shields.io/badge/CONSOLE-PUBLIC-536DFE?style=for-the-badge)
+![API Docs](https://img.shields.io/badge/API%20DOCS-OPENAPI-00897B?style=for-the-badge)
+![Demo](https://img.shields.io/badge/DEMO-SYNTHETIC%20ONLY-F9A825?style=for-the-badge)
+
+</div>
+
+> The root route serves a static, responsive developer landing page. It reads the public health endpoint at runtime and links to the generated OpenAPI/Swagger documentation. This page is not a production-readiness attestation.
+
+---
+
 
 ## Security and product boundaries
 

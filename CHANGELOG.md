@@ -1,6 +1,17 @@
-# Changelog
+<div align="center">
 
-This file tracks the **JAS-SI PHP SDK** workstream only. It is not the release history for the Python JAS-SI Core package. See [Release Management](docs/RELEASE-MANAGEMENT.md) and the [JAS-SI Core v0.1.0 GitHub release](https://github.com/jainulabedinshawon/JAS-SI/releases/tag/v0.1.0) for Core release information.
+# 📝 JAS-SI PHP SDK Changelog
+
+**Version history · Compatibility · Release transparency**
+
+![Workstream](https://img.shields.io/badge/WORKSTREAM-PHP%20SDK-536DFE?style=for-the-badge)
+![Release](https://img.shields.io/badge/SDK%200.1.0-NOT%20RELEASED-D97706?style=for-the-badge)
+
+</div>
+
+> This file tracks the **JAS-SI PHP SDK** workstream only. It is not the release history for the Python JAS-SI Core package. See [Release Management](docs/RELEASE-MANAGEMENT.md) and the [JAS-SI Core v0.1.0 GitHub release](https://github.com/jainulabedinshawon/JAS-SI/releases/tag/v0.1.0) for Core release information.
+
+---
 
 All notable changes to the JAS-SI PHP SDK will be documented here.
 
