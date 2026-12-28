@@ -1,4 +1,18 @@
-# Security Policy
+<div align="center">
+
+# 🛡️ JAS-SI Security Policy
+
+**Responsible disclosure · Coordinated remediation · Safe research**
+
+![Policy](https://img.shields.io/badge/SECURITY-REPORTING%20POLICY-3949AB?style=for-the-badge)
+![Release](https://img.shields.io/badge/SUPPORTED%20CORE-v0.1.0-00897B?style=for-the-badge)
+![Bug Bounty](https://img.shields.io/badge/BUG%20BOUNTY-NOT%20AVAILABLE-6D4C41?style=for-the-badge)
+
+</div>
+
+> **Responsible disclosure:** Use the private reporting channel below. Do not publish unpatched vulnerability details or include live secrets, customer data, or credentials in a report.
+
+---
 
 ## Supported release
 
