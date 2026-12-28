@@ -691,6 +691,9 @@ Publication status must be described accurately. A draft, preprint, repository d
 
 ## 31. 📍 Current Status
 
+**Operational status snapshot — 2026-12-28:** The Preview-only customer diagnostics endpoint has confirmed that both the runtime database and customer key-issuance database resolve to the expected Neon Staging branch. This attests database branch identity only; it does not verify API-key pepper parity, task metering, task persistence, worker execution, independent verification, or production readiness. The first real Staging task lifecycle remains **NOT VERIFIED**. Task submission remains blocked pending diagnosis of the previously observed usage-metering failure. No Production readiness claim is made here.
+
+
 The table below describes the research status conservatively. Update it only when the corresponding evidence has been inspected.
 
 | Component | Status | Interpretation |
@@ -772,9 +775,8 @@ Until the required evaluation stages and freeze conditions are satisfied, JAS-SI
 
 ## 👤 About
 
-**Jainul Abedin Shawon**  
-Independent researcher  
-jas.research.institute@Gmail.com
+**Shawon J. A.**  
+Independent researcher
 
 JAS-SI is an independent research and engineering project. Its findings should be interpreted according to the methods, evidence, limitations, and evaluation conditions reported for each experiment.
 
