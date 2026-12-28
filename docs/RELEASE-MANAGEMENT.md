@@ -10,6 +10,12 @@ This document governs JAS-SI Core releases. It is separate from the PHP SDK chan
 - The published release currently has no uploaded binary/package assets. GitHub provides source archives for the tag; those archives are not a separately validated wheel distribution.
 - The release notes describe a Core package validation workflow. They explicitly limit the claims: Core does not execute external actions, caller-submitted observations are not independent evidence collection, and per-process rate limiting is not distributed rate limiting.
 
+## Verified operational status — 2026-12-28
+
+The Preview-only customer diagnostics endpoint returned `database_branch_match=true` and `expected_staging_branch_match=true`. This verifies that the configured runtime and customer key-issuance database connections resolve to the expected Neon Staging branch.
+
+This result does **not** verify API-key pepper/digest parity, usage metering, task persistence, worker availability, independent verification, or a complete task lifecycle. The first real Staging task lifecycle remains **NOT VERIFIED**. Task submission remains blocked while the previously observed usage-metering failure is investigated. This snapshot does not assert Production readiness.
+
 ## Product/version naming
 
 - `JAS-SI Core` is the Python Core package and its GitHub release stream.
