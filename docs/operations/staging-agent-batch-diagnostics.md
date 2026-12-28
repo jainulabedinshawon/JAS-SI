@@ -1,4 +1,18 @@
-# Staging Agent Batch Diagnostics
+<div align="center">
+
+# 🔍 JAS-SI Staging Agent Batch Diagnostics
+
+**Bounded one-shot diagnostics · Staging-only safety · Evidence before claims**
+
+![Scope](https://img.shields.io/badge/SCOPE-STAGING%20ONLY-3949AB?style=for-the-badge)
+![Execution](https://img.shields.io/badge/EXECUTION-ONE%20SHOT-00897B?style=for-the-badge)
+![Runtime](https://img.shields.io/badge/PERSISTENT%20RUNTIME-NOT%20PROVIDED-D97706?style=for-the-badge)
+
+</div>
+
+> **Operational status — 2026-12-28:** The Preview diagnostics endpoint verified the runtime and customer key-issuance database branch identities against the expected Neon Staging branch. This does not verify the batch workflow, Worker/Verifier runtime, task metering, task persistence, or a completed task lifecycle. The workflow must not be treated as currently approved for dispatch; follow the current explicit task-specific authorization and operational gates.
+
+---
 
 The manually dispatched `JAS-SI Staging Agent Batch` workflow is a bounded,
 one-shot diagnostic execution path. It is not a persistent Agent Runtime host.
