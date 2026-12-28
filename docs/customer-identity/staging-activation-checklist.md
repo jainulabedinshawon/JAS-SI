@@ -1,3 +1,48 @@
+<div align="center">
+
+# 🛡️ JAS-SI Customer Onboarding — Staging Activation
+
+**Preflight gates · Identity boundary · Runtime evidence**
+
+![Environment](https://img.shields.io/badge/ENVIRONMENT-STAGING-3949AB?style=for-the-badge)
+![DB Attestation](https://img.shields.io/badge/DB%20BRANCH-VERIFIED-00897B?style=for-the-badge)
+![Task Lifecycle](https://img.shields.io/badge/TASK%20LIFECYCLE-NOT%20VERIFIED-D97706?style=for-the-badge)
+
+</div>
+
+> [!IMPORTANT]
+> The dated records below are historical snapshots. This top-level update supersedes conflicting older status statements where explicitly noted. It does not authorize a Production change, migration, credential rotation, key issuance, task dispatch, or PR merge.
+
+## Latest verified state — 2026-12-28
+
+| Check | Result |
+|---|---|
+| Preview runtime DB and customer key-issuance DB branch match | **VERIFIED** |
+| Both DB connections match pinned Neon Staging branch | **VERIFIED** |
+| API-key pepper/digest parity | **NOT VERIFIED** |
+| Customer session transport / full Portal E2E | **NOT VERIFIED** |
+| Usage-metering persistence / task submission | **BLOCKED** |
+| Worker claim / processing | **NOT VERIFIED** |
+| Independent verifier / evidence persistence | **NOT VERIFIED** |
+| First real Staging task lifecycle | **NOT VERIFIED** |
+
+### Interpretation
+
+The Preview-only diagnostics endpoint returned `database_branch_match=true` and `expected_staging_branch_match=true`. This proves that the runtime and key-issuance database connections resolve to the expected Staging branch. It does **not** attest secret/pepper equality, API-key authentication, metering, task persistence, worker availability, verifier correctness, or Production readiness.
+
+A previous Customer Portal request returned `Customer session is required`; this is a session-cookie/origin transport symptom, not proof of a database branch mismatch. Do not ask users to expose session cookies or secrets.
+
+### Activation remains on hold
+
+Do not open the Staging task-write gate or onboard an external pilot until:
+- Customer session and API-key authentication are verified on the same Preview origin.
+- Metering failure has a specific, evidence-backed root cause and a safe fix.
+- One bounded task is persisted and processed by the Worker.
+- The independent Verifier records evidence and final state.
+- Tenant isolation, audit trail, and failure/retry behavior are independently checked.
+
+---
+
 # JAS-SI Customer Onboarding — Staging Activation Checklist
 
 **Latest verified audit update: 2026-11-29 (live recheck after PR #165).** This top section is the current evidence snapshot. Older sections below are dated historical records and must not override it.
