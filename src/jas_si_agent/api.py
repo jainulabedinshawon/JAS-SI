@@ -1806,6 +1806,62 @@ def customer_usage_events(
         raise HTTPException(status_code=503, detail="Customer usage history is temporarily unavailable") from None
 
 
+# Preview-only identity pin for the dedicated Neon staging branch.
+# This endpoint is unavailable outside Vercel Preview and never authorizes writes.
+_EXPECTED_STAGING_NEON_BRANCH_ID = "br-wandering-bonus-b32u1xg2"
+
+
+def _preview_database_branch_attestation(
+    runtime_branch: str,
+    issuance_branch: str,
+    expected_branch: str = _EXPECTED_STAGING_NEON_BRANCH_ID,
+) -> dict:
+    """Attest both live connections against the pinned Staging branch identity."""
+    expected_match = bool(expected_branch) and (
+        hmac.compare_digest(runtime_branch, expected_branch)
+        and hmac.compare_digest(issuance_branch, expected_branch)
+    )
+    return {
+        "expected_staging_database_branch_id": expected_branch,
+        "runtime_database_branch_id": runtime_branch,
+        "issuance_database_branch_id": issuance_branch,
+        "database_branch_match": hmac.compare_digest(runtime_branch, issuance_branch),
+        "expected_staging_branch_match": expected_match,
+    }
+
+
+@app.get(
+    "/v1/customer/api-keys/diagnostics",
+    dependencies=[Security(customer_session_auth)],
+)
+def customer_api_key_diagnostics(request: Request, response: Response) -> dict:
+    """Compare live Neon branch identities without disclosing infrastructure identifiers."""
+    _require_customer_session(request)
+    if (
+        settings.environment != "preview"
+        or os.getenv("VERCEL_ENV", "").strip().lower() != "preview"
+    ):
+        raise HTTPException(status_code=404, detail="Not found")
+    if not settings.database_url or not settings.customer_api_key_database_url or not settings.api_key_pepper:
+        raise HTTPException(status_code=503, detail="Preview database diagnostics are not configured")
+    try:
+        runtime = PostgresApiKeyRegistry(settings.database_url, settings.api_key_pepper)
+        issuance = _get_customer_api_key_registry()
+        runtime_branch = runtime.preview_neon_branch_id()
+        issuance_branch = issuance.preview_neon_branch_id()
+    except Exception:
+        raise HTTPException(status_code=503, detail="Preview database diagnostics are temporarily unavailable") from None
+    attestation = _preview_database_branch_attestation(runtime_branch, issuance_branch)
+    # Authenticated customers need only the pass/fail result; branch identifiers
+    # are internal infrastructure metadata and must not be disclosed or cached.
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Pragma"] = "no-cache"
+    return {
+        "database_branch_match": attestation["database_branch_match"],
+        "expected_staging_branch_match": attestation["expected_staging_branch_match"],
+    }
+
+
 @app.get(
     "/v1/customer/api-keys",
     dependencies=[Security(customer_session_auth)],

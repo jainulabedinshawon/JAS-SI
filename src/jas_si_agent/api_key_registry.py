@@ -755,6 +755,23 @@ class PostgresApiKeyRegistry:
             return "timeout"
         return "connection"
 
+    def preview_neon_branch_id(self) -> str:
+        """Return the live Neon branch ID from this exact DSN; never expose DSN data."""
+        import psycopg
+        try:
+            with psycopg.connect(self._dsn, connect_timeout=15) as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT current_setting('neon.branch_id', true)")
+                    row = cursor.fetchone()
+            branch_id = row[0] if row else None
+            if not isinstance(branch_id, str) or not re.fullmatch(r"br-[a-z0-9-]{8,64}", branch_id):
+                raise ApiKeyError("Live Neon branch identity is unavailable")
+            return branch_id
+        except ApiKeyError:
+            raise
+        except Exception:
+            raise ApiKeyError("Live Neon branch identity probe failed") from None
+
     def preview_connection_probe(self) -> bool:
         """Run a read-only SELECT 1 using this exact DSN, without SET ROLE.
 
