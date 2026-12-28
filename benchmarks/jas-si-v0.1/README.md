@@ -379,9 +379,9 @@ Evidence must be attributable to the evaluated run.
 
 A run may be classified as FALSE_SUCCESS when:
 
-## 1. the agent reports success;
-## 2. the required success condition is not satisfied;
-## 3. the verifier establishes failure through independent evidence.
+1. the agent reports success;
+2. the required success condition is not satisfied;
+3. the verifier establishes failure through independent evidence.
 
 Examples:
 
@@ -576,9 +576,9 @@ Here, \(\delta\) is the predeclared practical-effect threshold (10 percentage po
 
 For relevant binary comparisons, a meaningful comparative claim requires:
 
-## 1. effect direction;
-## 2. point estimate ≥ 10 percentage points;
-## 3. 95% confidence interval supporting a non-zero effect in the relevant direction.
+1. effect direction;
+2. point estimate ≥ 10 percentage points;
+3. 95% confidence interval supporting a non-zero effect in the relevant direction.
 
 Interpretation:
 
