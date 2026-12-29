@@ -1,2 +1,2 @@
 -r requirements.in
-anycorn==0.20.1
+anycorn==0.20.2
