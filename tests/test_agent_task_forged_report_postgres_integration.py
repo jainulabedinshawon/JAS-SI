@@ -123,6 +123,11 @@ class ForgedWorkerReportPostgresTests(unittest.TestCase):
             "SET next_attempt_at=clock_timestamp()+interval '1 day' "
             "WHERE status='queued'"
         )
+        cur.execute(
+            "UPDATE public.jas_si_agent_tasks "
+            "SET verifier_next_attempt_at=clock_timestamp()+interval '1 day' "
+            "WHERE status='awaiting_verification'"
+        )
         payload = Json({
             "repository": REPOSITORY,
             "commit_sha": COMMIT,
