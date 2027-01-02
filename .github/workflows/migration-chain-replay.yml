@@ -1541,6 +1541,11 @@ jobs:
           PYTHONPATH: src
         run: |
           python tests/test_agent_task_verifier_claim_retry_guards_postgres_integration.py
+      - name: Verify forged Worker report cannot become verified success
+        env:
+          PYTHONPATH: src
+        run: |
+          python tests/test_agent_task_forged_report_postgres_integration.py
       - name: Verify Neon managed grantor role boundary
         run: |
           python tests/test_neon_managed_grantor_role_boundary.py
