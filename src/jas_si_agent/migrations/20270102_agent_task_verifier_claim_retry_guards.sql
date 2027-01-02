@@ -87,14 +87,14 @@ BEGIN
 END;
 $function$;
 
-RESET ROLE;
-REVOKE CREATE ON SCHEMA public FROM jas_si_agent_task_owner;
-
 REVOKE ALL ON FUNCTION public.jas_si_agent_task_verification_claim(integer,integer)
     FROM PUBLIC,jas_si_agent_worker,jas_si_agent_worker_login,
          jas_si_agent_verifier_login,jas_si_runtime,jas_si_provisioner;
 GRANT EXECUTE ON FUNCTION public.jas_si_agent_task_verification_claim(integer,integer)
     TO jas_si_agent_verifier;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA public FROM jas_si_agent_task_owner;
 
 DO $assert$
 DECLARE
