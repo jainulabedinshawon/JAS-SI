@@ -246,18 +246,18 @@ class AgentTaskVerifierClaimRetryPostgresTests(unittest.TestCase):
                 f"verifier-exclusion-{self.task_id.hex}",
             ),
         )
+        # The review-event trigger creates the pending evidence request atomically.
         self.cur.execute(
             """
-            INSERT INTO public.jas_si_agent_evidence_requests(
-                request_id,task_id,tenant_id,review_event_id,status,
-                attempt_count,claim_token,claimed_at,lease_expires_at
-            ) VALUES (
-                %s,%s,%s,%s,'claimed',1,%s,
-                clock_timestamp(),clock_timestamp()+interval '2 minutes'
-            )
+            UPDATE public.jas_si_agent_evidence_requests
+               SET status='claimed',attempt_count=1,claim_token=%s,
+                   claimed_at=clock_timestamp(),
+                   lease_expires_at=clock_timestamp()+interval '2 minutes'
+             WHERE review_event_id=%s AND task_id=%s AND tenant_id=%s
             """,
-            (request_id,self.task_id,self.tenant_id,review_event_id,claim_token),
+            (claim_token,review_event_id,self.task_id,self.tenant_id),
         )
+        self.assertEqual(self.cur.rowcount, 1)
         self.cur.execute("RESET ROLE")
 
         # The task is otherwise eligible (awaiting_verification, due, report present).
