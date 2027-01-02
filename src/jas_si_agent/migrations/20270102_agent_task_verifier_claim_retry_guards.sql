@@ -91,7 +91,8 @@ RESET ROLE;
 REVOKE CREATE ON SCHEMA public FROM jas_si_agent_task_owner;
 
 REVOKE ALL ON FUNCTION public.jas_si_agent_task_verification_claim(integer,integer)
-    FROM PUBLIC;
+    FROM PUBLIC,jas_si_agent_worker,jas_si_agent_worker_login,
+         jas_si_agent_verifier_login,jas_si_runtime,jas_si_provisioner;
 GRANT EXECUTE ON FUNCTION public.jas_si_agent_task_verification_claim(integer,integer)
     TO jas_si_agent_verifier;
 
@@ -130,6 +131,21 @@ BEGIN
        )
        OR pg_catalog.has_function_privilege(
            'jas_si_agent_worker',v_proc,'EXECUTE'
+       )
+       OR EXISTS (
+           SELECT 1
+             FROM pg_catalog.aclexplode(
+                 COALESCE(
+                     (SELECT p.proacl FROM pg_catalog.pg_proc p WHERE p.oid=v_proc),
+                     pg_catalog.acldefault(
+                         'f',(SELECT p.proowner FROM pg_catalog.pg_proc p WHERE p.oid=v_proc)
+                     )
+                 )
+             ) acl
+            WHERE acl.privilege_type='EXECUTE'
+              AND acl.grantee<>(SELECT p.proowner FROM pg_catalog.pg_proc p WHERE p.oid=v_proc)
+              AND acl.grantee<>(SELECT r.oid FROM pg_catalog.pg_roles r
+                                  WHERE r.rolname='jas_si_agent_verifier')
        )
        OR pg_catalog.has_table_privilege(
            'jas_si_agent_verifier','public.jas_si_agent_tasks','SELECT'
