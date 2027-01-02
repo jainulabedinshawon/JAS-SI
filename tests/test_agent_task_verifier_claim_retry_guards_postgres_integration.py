@@ -41,6 +41,14 @@ class AgentTaskVerifierClaimRetryPostgresTests(unittest.TestCase):
         lease_expires_sql=None,
     ):
         cur = self.cur
+        # Keep replay fixtures from being consumed by this test's bounded claim.
+        cur.execute("SET ROLE jas_si_agent_task_owner")
+        cur.execute(
+            "UPDATE public.jas_si_agent_tasks "
+            "SET verifier_next_attempt_at=clock_timestamp()+interval '1 day' "
+            "WHERE status='awaiting_verification'"
+        )
+        cur.execute("RESET ROLE")
         cur.execute(
             "INSERT INTO public.jas_si_tenants(tenant_id,tenant_name,status) "
             "VALUES (%s,%s,'active')",
@@ -111,13 +119,16 @@ class AgentTaskVerifierClaimRetryPostgresTests(unittest.TestCase):
         return rows
 
     def _task_state(self):
+        self.cur.execute("SET ROLE jas_si_agent_task_owner")
         self.cur.execute(
             "SELECT status,verifier_attempt_count,verifier_next_attempt_at,"
             "verifier_claim_token,verifier_lease_expires_at "
             "FROM public.jas_si_agent_tasks WHERE task_id=%s",
             (self.task_id,),
         )
-        return self.cur.fetchone()
+        row = self.cur.fetchone()
+        self.cur.execute("RESET ROLE")
+        return row
 
     def test_retry_backoff_prevents_early_claim(self):
         self.cur.execute(
@@ -212,27 +223,49 @@ class AgentTaskVerifierClaimRetryPostgresTests(unittest.TestCase):
         )
 
     def test_evidence_request_exclusion_remains_in_effect(self):
-        """The repair must not let ordinary polling race a pending review request."""
+        """A claimed evidence-only request excludes the task from ordinary polling."""
+        review_event_id = uuid.uuid4()
+        request_id = uuid.uuid4()
+        claim_token = uuid.uuid4()
         self.cur.execute("SET ROLE jas_si_agent_task_owner")
         self.cur.execute(
-            "UPDATE public.jas_si_agent_tasks "
-            "SET verifier_attempt_count=0,"
-            "verifier_next_attempt_at=clock_timestamp()-interval '1 second' "
-            "WHERE task_id=%s",
-            (self.task_id,),
+            """
+            INSERT INTO public.jas_si_agent_task_review_events(
+                decision_event_id,task_id,tenant_id,reviewer_account_id,
+                idempotency_key,decision,reason_code,previous_status,resulting_status
+            ) VALUES (
+                %s,%s,%s,%s,%s,'request_more_evidence','POSTGRES_TEST',
+                'human_review_required','human_review_required'
+            )
+            """,
+            (
+                review_event_id,
+                self.task_id,
+                self.tenant_id,
+                uuid.uuid4(),
+                f"verifier-exclusion-{self.task_id.hex}",
+            ),
+        )
+        self.cur.execute(
+            """
+            INSERT INTO public.jas_si_agent_evidence_requests(
+                request_id,task_id,tenant_id,review_event_id,status,
+                attempt_count,claim_token,claimed_at,lease_expires_at
+            ) VALUES (
+                %s,%s,%s,%s,'claimed',1,%s,
+                clock_timestamp(),clock_timestamp()+interval '2 minutes'
+            )
+            """,
+            (request_id,self.task_id,self.tenant_id,review_event_id,claim_token),
         )
         self.cur.execute("RESET ROLE")
-        # The actual evidence-request fixture requires a persisted review event;
-        # assert the SQL routine retains the exclusion in the migration catalog.
-        self.cur.execute(
-            "SELECT pg_catalog.pg_get_functiondef("
-            "'public.jas_si_agent_task_verification_claim(integer,integer)'::regprocedure)"
-        )
-        definition = self.cur.fetchone()[0]
-        self.assertIn("jas_si_agent_evidence_requests", definition)
-        self.assertIn("NOT EXISTS", definition)
-        self.assertIn("'pending'", definition)
-        self.assertIn("'claimed'", definition)
+
+        # The task is otherwise eligible (awaiting_verification, due, report present).
+        self.assertEqual(self._claim_as_verifier(), [])
+        state = self._task_state()
+        self.assertEqual(state[0], "awaiting_verification")
+        self.assertEqual(state[1], 0)
+        self.assertIsNone(state[3])
 
 
 if __name__ == "__main__":
