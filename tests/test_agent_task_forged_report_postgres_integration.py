@@ -115,30 +115,35 @@ class ForgedWorkerReportPostgresTests(unittest.TestCase):
         )
         cur.execute("RESET ROLE")
 
-        # Isolate the Worker claim from any fixtures in the migration replay.
+        # Seed only this disposable test task through the protected owner role.
+        # The migration replay intentionally has no general task-create bypass.
+        cur.execute("SET ROLE jas_si_agent_task_owner")
         cur.execute(
             "UPDATE public.jas_si_agent_tasks "
             "SET next_attempt_at=clock_timestamp()+interval '1 day' "
             "WHERE status='queued'"
         )
-        payload = {
+        payload = Json({
             "repository": REPOSITORY,
             "commit_sha": COMMIT,
             "paths": ["README.md"],
-        }
+        })
         cur.execute(
-            "SELECT task_id FROM public.jas_si_agent_task_create("
-            "%s,%s,%s,%s,%s,'github.read_repository',%s,3)",
+            """
+            INSERT INTO public.jas_si_agent_tasks(
+                task_id,tenant_id,api_key_id,idempotency_key,request_hash,
+                task_type,status,input_payload,max_attempts,next_attempt_at
+            ) VALUES (
+                %s,%s,%s,%s,%s,'github.read_repository','queued',%s,3,
+                clock_timestamp()-interval '1 second'
+            )
+            """,
             (
-                task_id,
-                key_id,
-                digest,
-                f"forged-report-{task_id.hex}",
-                hashlib.sha256(task_id.bytes).digest(),
-                Json(payload),
+                task_id,tenant_id,key_id,f"forged-report-{task_id.hex}",
+                hashlib.sha256(task_id.bytes).digest(),payload,
             ),
         )
-        self.assertEqual(cur.fetchone()[0], task_id)
+        cur.execute("RESET ROLE")
 
         worker_id = uuid.uuid4()
         cur.execute("SET SESSION AUTHORIZATION jas_si_agent_worker_login")
@@ -196,12 +201,15 @@ class ForgedWorkerReportPostgresTests(unittest.TestCase):
         return outcome
 
     def _status(self, task_id):
+        self.cur.execute("SET ROLE jas_si_agent_task_owner")
         self.cur.execute(
             "SELECT status::text,verifier_attempt_count "
             "FROM public.jas_si_agent_tasks WHERE task_id=%s",
             (task_id,),
         )
-        return self.cur.fetchone()
+        row = self.cur.fetchone()
+        self.cur.execute("RESET ROLE")
+        return row
 
     def test_forged_report_reaches_human_review_without_verified_success(self):
         task_id, tenant_id = self._submit_claim_and_report()
@@ -228,6 +236,7 @@ class ForgedWorkerReportPostgresTests(unittest.TestCase):
         self.assertEqual(self._status(task_id), ("human_review_required", 3))
         self.assertIsNone(self._claim_verification(task_id))
 
+        self.cur.execute("SET ROLE jas_si_agent_task_owner")
         self.cur.execute(
             "SELECT count(*) FROM public.jas_si_agent_evidence_records "
             "WHERE task_id=%s AND tenant_id=%s",
@@ -241,6 +250,7 @@ class ForgedWorkerReportPostgresTests(unittest.TestCase):
             (task_id, tenant_id),
         )
         self.assertEqual(self.cur.fetchone()[0], 0)
+        self.cur.execute("RESET ROLE")
 
 
 if __name__ == "__main__":
