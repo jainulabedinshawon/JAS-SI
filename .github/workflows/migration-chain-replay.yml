@@ -178,6 +178,7 @@ jobs:
               "20261219_agent_task_evidence_recollection_atomic_claims.sql",
               "20261219_agent_gate_api_key_eligibility.sql",
               "20261227_agent_gate_expired_recovery.sql",
+              "20270102_agent_task_verifier_claim_retry_guards.sql",
               # Keep this policy cleanup last: it is a final-state assertion after all
               # historical-order migrations have had a chance to alter API-key policy.
               "20261204a_api_key_provisioner_select_policy_cleanup.sql",
@@ -1535,6 +1536,11 @@ jobs:
                   "succeeded task and completed request"
               )
           PY
+      - name: Verify PostgreSQL verifier claim retry and lease guards
+        env:
+          PYTHONPATH: src
+        run: |
+          python tests/test_agent_task_verifier_claim_retry_guards_postgres_integration.py
       - name: Verify Neon managed grantor role boundary
         run: |
           python tests/test_neon_managed_grantor_role_boundary.py
